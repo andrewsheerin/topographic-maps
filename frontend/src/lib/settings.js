@@ -6,14 +6,18 @@
 import { extentMeters } from './geometry.js';
 
 // Nominal cell size per dataset, metres (constants.DATASET_RESOLUTION_M).
+// The first three read public tiles directly, no API key (D-11).
 export const DATASETS = [
-  { value: 'USGS10m', label: 'USGS 3DEP 10 m', note: 'US only', resM: 10 },
-  { value: 'USGS30m', label: 'USGS 3DEP 30 m', note: 'US only', resM: 30 },
-  { value: 'COP30', label: 'Copernicus GLO-30', note: 'global, 30 m', resM: 30 },
-  { value: 'COP90', label: 'Copernicus GLO-90', note: 'global, 90 m', resM: 90 },
-  { value: 'SRTMGL1', label: 'SRTM GL1 30 m', note: '60°N–56°S', resM: 30 },
-  { value: 'NASADEM', label: 'NASADEM 30 m', note: '60°N–56°S', resM: 30 },
-  { value: 'AW3D30', label: 'ALOS World 3D 30 m', note: 'global', resM: 30 },
+  { value: 'USGS10m_aws', label: 'USGS 3DEP 10 m', note: 'US, no key', resM: 10 },
+  { value: 'USGS30m_aws', label: 'USGS 3DEP 30 m', note: 'US, no key', resM: 30 },
+  { value: 'COP30_aws', label: 'Copernicus GLO-30', note: 'global, no key', resM: 30 },
+  { value: 'USGS10m', label: 'USGS 3DEP 10 m', note: 'US, OpenTopography key', resM: 10 },
+  { value: 'USGS30m', label: 'USGS 3DEP 30 m', note: 'US, OpenTopography key', resM: 30 },
+  { value: 'COP30', label: 'Copernicus GLO-30', note: 'global, OpenTopography key', resM: 30 },
+  { value: 'COP90', label: 'Copernicus GLO-90', note: 'global 90 m, OpenTopography key', resM: 90 },
+  { value: 'SRTMGL1', label: 'SRTM GL1 30 m', note: '60°N–56°S, OpenTopography key', resM: 30 },
+  { value: 'NASADEM', label: 'NASADEM 30 m', note: '60°N–56°S, OpenTopography key', resM: 30 },
+  { value: 'AW3D30', label: 'ALOS World 3D 30 m', note: 'global, OpenTopography key', resM: 30 },
 ];
 
 // One extrusion line of a 0.4 mm nozzle (constants.EXTRUSION_LINE_WIDTH_MM,
@@ -30,7 +34,7 @@ export const ROAD_CLASSES = [
 ];
 
 export const DEFAULT_SETTINGS = {
-  dataset: 'USGS10m',
+  dataset: 'USGS10m_aws',
   resolution: { auto: true, downsample: '1', upsample: '1' },
   sizing: {
     targetMaxMm: '200',

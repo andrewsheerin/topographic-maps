@@ -107,7 +107,7 @@ class Resolution(BaseModel):
 
 class GenerateRequest(BaseModel):
     area: dict[str, Any]  # GeoJSON Feature or geometry, WGS84
-    dem_dataset: str = "USGS10m"
+    dem_dataset: str = constants.DEFAULT_DATASET
     resolution: Resolution = Resolution()
     sizing: Sizing = Sizing()
     layers: Layers = Layers()

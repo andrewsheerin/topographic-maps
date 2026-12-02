@@ -5,6 +5,7 @@ The OpenTopography API key is the only secret. It is loaded from the environment
 legacy file fallback. No secret ever lives in the repo.
 """
 
+import importlib.util
 import os
 from pathlib import Path
 
@@ -16,6 +17,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # Load .env from the repo root (no-op if the file is absent). Real environment
 # variables already set take precedence over .env values.
 load_dotenv(REPO_ROOT / ".env")
+
+
+def _use_bundled_proj_data() -> None:
+    """Point PROJ at the database rasterio ships with.
+
+    A machine-wide PROJ_LIB left by another install (PostGIS sets one) makes
+    every EPSG lookup in rasterio fail with "proj.db … comes from another
+    PROJ installation". Import this module before rasterio does any CRS work."""
+    spec = importlib.util.find_spec("rasterio")
+    if not spec or not spec.submodule_search_locations:
+        return
+    proj = Path(list(spec.submodule_search_locations)[0]) / "proj_data"
+    if (proj / "proj.db").exists():
+        os.environ["PROJ_LIB"] = str(proj)
+        os.environ.pop("PROJ_DATA", None)
+
+
+_use_bundled_proj_data()
 
 # Preferred env var name, plus a common alternative spelling.
 _ENV_KEYS = ("OPEN_TOPO_API_KEY", "OPENTOPOGRAPHY_API_KEY")

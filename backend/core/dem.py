@@ -72,15 +72,95 @@ def _request_dem(dataset: str, w: float, s: float, e: float, n: float) -> bytes:
     return r.content
 
 
+def tile_names(naming: str, bounds: tuple[float, float, float, float]) -> list[str]:
+    """The 1° x 1° tiles covering WGS84 bounds (w, s, e, n). `usgs` names a
+    tile by its north-west corner (n42w072 spans 41–42 N, 72–71 W);
+    `copernicus` by its south-west corner (N41_00_W072_00)."""
+    w, s, e, n = bounds
+    names = []
+    for lat0 in range(math.floor(s), math.ceil(n)):
+        for lon0 in range(math.floor(w), math.ceil(e)):
+            if naming == "usgs":
+                top = lat0 + 1
+                ns = f"n{top:02d}" if top > 0 else f"s{-top:02d}"
+                ew = f"w{-lon0:03d}" if lon0 < 0 else f"e{lon0:03d}"
+                names.append(ns + ew)
+            elif naming == "copernicus":
+                ns = f"N{lat0:02d}" if lat0 >= 0 else f"S{-lat0:02d}"
+                ew = f"W{-lon0:03d}" if lon0 < 0 else f"E{lon0:03d}"
+                names.append(f"{ns}_00_{ew}_00")
+            else:
+                raise ValueError(f"Unknown tile naming {naming!r}")
+    return names
+
+
+_GDAL_HTTP_ENV = dict(
+    GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+    CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
+    GDAL_HTTP_MULTIRANGE="YES",
+    GDAL_HTTP_MERGE_CONSECUTIVE_RANGES="YES",
+    VSI_CACHE="TRUE",
+)
+
+
+def _fetch_direct(dataset: str, bounds: tuple[float, float, float, float]) -> bytes:
+    """Window-read the public COG tiles covering `bounds` and return one
+    GeoTIFF (bytes) in the tiles' own CRS. Tiles that don't exist (open
+    ocean) are skipped; no tile at all is an error."""
+    from rasterio.errors import RasterioIOError
+    from rasterio.merge import merge
+
+    src = constants.DIRECT_DEM_SOURCES[dataset]
+    urls = [src["url"].format(tile=t) for t in tile_names(src["naming"], bounds)]
+    with rasterio.Env(**_GDAL_HTTP_ENV):
+        datasets = []
+        try:
+            for url in urls:
+                try:
+                    datasets.append(rasterio.open(url))
+                except RasterioIOError:
+                    continue
+            if not datasets:
+                raise RuntimeError(
+                    f"No {dataset} tile covers this area ({', '.join(urls)}). "
+                    "The dataset may not cover it; try another elevation source."
+                )
+            mosaic, transform = merge(
+                datasets, bounds=bounds, nodata=datasets[0].nodata
+            )
+            profile = datasets[0].profile.copy()
+        finally:
+            for ds in datasets:
+                ds.close()
+    profile.update(
+        driver="GTiff",
+        height=mosaic.shape[1],
+        width=mosaic.shape[2],
+        transform=transform,
+        count=1,
+        compress="deflate",
+        tiled=False,
+    )
+    profile.pop("blockxsize", None)
+    profile.pop("blockysize", None)
+    with MemoryFile() as mem:
+        with mem.open(**profile) as dst:
+            dst.write(mosaic[0], 1)
+        return mem.read()
+
+
 def fetch_dem(dataset: str, bounds_wgs84: tuple[float, float, float, float]) -> bytes:
     """GeoTIFF bytes for the WGS84 bounds (w, s, e, n), padded by
     DEM_FETCH_MARGIN_DEG, from the disk cache when the same request was made
-    before (DEMs are static, so the cache never expires)."""
+    before (DEMs are static, so the cache never expires). `_aws` datasets are
+    read from public tiles without a key; the rest from OpenTopography."""
     dataset = normalize_dataset(dataset)
     m = constants.DEM_FETCH_MARGIN_DEG
     w, s, e, n = bounds_wgs84
     box = (round(w - m, 6), round(s - m, 6), round(e + m, 6), round(n + m, 6))
     key = cache_key("dem", dataset, box)
+    if dataset in constants.DIRECT_DEM_SOURCES:
+        return cached("dem", key, lambda: _fetch_direct(dataset, box), ttl_s=None)
     return cached("dem", key, lambda: _request_dem(dataset, *box), ttl_s=None)
 
 

@@ -148,13 +148,19 @@ RELIEF_SANITY_MAX_M = 20000.0
 
 # --- DEM datasets --------------------------------------------------------
 
-# Default DEM product when none is specified. Source: original app.
-DEFAULT_DATASET = "COP30"
+# Default DEM product when none is specified: USGS 3DEP 1/3 arc-second read
+# straight from the public AWS tiles, no key (D-11, PROPOSED 2026-12-01;
+# was OpenTopography's COP30).
+DEFAULT_DATASET = "USGS10m_aws"
 
-# UI label -> OpenTopography dataset id. USGS products are served by the
-# /API/usgsdem endpoint (datasetName=...); the rest by /API/globaldem
-# (demtype=...). See core.dem for the endpoint split.
+# Dataset id -> provider id. The `_aws` products are read directly from
+# public cloud-optimized GeoTIFF tiles (no API key, see DIRECT_DEM_SOURCES);
+# the rest go through OpenTopography: USGS products via /API/usgsdem
+# (datasetName=...), global ones via /API/globaldem (demtype=...).
 DATASET_ALIASES = {
+    "USGS10m_aws": "USGS10m_aws",
+    "USGS30m_aws": "USGS30m_aws",
+    "COP30_aws": "COP30_aws",
     "USGS10m": "USGS10m",
     "USGS30m": "USGS30m",
     "SRTMGL1": "SRTMGL1",
@@ -167,9 +173,31 @@ DATASET_ALIASES = {
 # Datasets that must use the USGS DEM endpoint rather than the global one.
 USGSDEM_DATASETS = {"USGS10m", "USGS30m"}
 
+# Keyless sources: 1° x 1° COG tiles on public S3 buckets, read by window.
+# `usgs` tiles are named by their north-west corner (n42w072 spans 41–42 N,
+# 72–71 W); `copernicus` tiles by their south-west corner (N41_00_W072_00).
+# Verified live 2026-12-01 (both answer HTTP 200 for the Newport tile).
+DIRECT_DEM_SOURCES = {
+    "USGS10m_aws": {
+        "naming": "usgs",
+        "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{tile}/USGS_13_{tile}.tif",
+    },
+    "USGS30m_aws": {
+        "naming": "usgs",
+        "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/{tile}/USGS_1_{tile}.tif",
+    },
+    "COP30_aws": {
+        "naming": "copernicus",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{tile}_DEM/Copernicus_DSM_COG_10_{tile}_DEM.tif",
+    },
+}
+
 # Nominal cell size per dataset, metres: drives the UI's resolution readout
 # and auto-resolution only; the backend always measures the real raster.
 DATASET_RESOLUTION_M = {
+    "USGS10m_aws": 10,
+    "USGS30m_aws": 30,
+    "COP30_aws": 30,
     "USGS10m": 10,
     "USGS30m": 30,
     "SRTMGL1": 30,
@@ -212,6 +240,9 @@ OSM_CACHE_TTL_S = 7 * 24 * 3600
 
 ATTRIBUTION_OSM = "Features © OpenStreetMap contributors (ODbL)"
 ATTRIBUTION_DEM = {
+    "USGS10m_aws": "Elevation: USGS 3DEP 1/3 arc-second (public domain)",
+    "USGS30m_aws": "Elevation: USGS 3DEP 1 arc-second (public domain)",
+    "COP30_aws": "Elevation: Copernicus DEM GLO-30 © ESA / Airbus (Copernicus licence)",
     "USGS10m": "Elevation: USGS 3DEP 1/3 arc-second via OpenTopography",
     "USGS30m": "Elevation: USGS 3DEP 1 arc-second via OpenTopography",
     "SRTMGL1": "Elevation: NASA SRTM GL1 via OpenTopography",

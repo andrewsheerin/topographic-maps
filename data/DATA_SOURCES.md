@@ -27,6 +27,41 @@ and licenses are on the record.
 - **Known limitations / uncertainty:** vertical accuracy and resolution vary by product;
   `dem_to_mesh` rejects relief > `RELIEF_SANITY_MAX_M` as a likely unit/CRS error.
 
+## USGS 3DEP 1/3 and 1 arc-second, direct from AWS (`USGS10m_aws`, `USGS30m_aws`)
+
+- **File(s):** none committed; the window the area needs is read over HTTPS from the public
+  1°×1° cloud-optimized GeoTIFFs (`core/dem.py`, `constants.DIRECT_DEM_SOURCES`) and cached
+  as a GeoTIFF under `data/cache/dem/`.
+- **Source / citation:** U.S. Geological Survey, 3D Elevation Program (3DEP) seamless DEMs,
+  `prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/{13|1}/TIFF/current/<tile>/`.
+- **Version / retrieved:** the "current" seamless layer at run time (Newport tile dated
+  2026-08-24 when first fetched 2026-12-01); the cached copy's date thereafter.
+- **License / terms:** public domain (US federal government work). Attribution written anyway.
+- **CRS / datum:** EPSG:4269 (NAD83) geographic, NAVD88 heights; reprojected explicitly to the
+  area's UTM zone in `prepare_grid`.
+- **Temporal coverage:** mixed source vintages; lidar-derived where lidar exists (all of RI).
+- **Units:** metres. **Nodata:** the tiles' own nodata value, masked to NaN before resampling.
+- **Derived from / lineage:** primary. Same product as OpenTopography's `USGS10m`/`USGS30m`.
+- **Known limitations / uncertainty:** vertical accuracy varies with the source lidar or
+  photogrammetry; tiles over open ocean don't exist (skipped); the bucket layout is the one the
+  National Map download links use, verified live, not documented on a citable page.
+
+## Copernicus DEM GLO-30, direct from AWS (`COP30_aws`)
+
+- **File(s):** as above, from `copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_<tile>_DEM/`.
+- **Source / citation:** ESA Copernicus DEM GLO-30 (TanDEM-X derived), AWS Open Data registry.
+- **Version / retrieved:** the bucket's current release (2022 files) at run time; cached after.
+- **License / terms:** free with attribution under the Copernicus DEM licence: "© DLR e.V.
+  2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the
+  European Union and ESA". The app writes a short attribution line.
+- **CRS / datum:** EPSG:4326 horizontal, EGM2008 heights; reprojected explicitly to UTM.
+- **Temporal coverage:** 2011–2015 acquisitions, edited.
+- **Units:** metres. **Nodata:** the tiles' own value, masked to NaN before resampling.
+- **Derived from / lineage:** primary. Same product as OpenTopography's `COP30`.
+- **Known limitations / uncertainty:** a surface model (canopy and buildings included); LE90
+  < 4 m absolute vertical (specification); some countries withheld at 30 m; noisy over water
+  (why lakes flatten to a percentile plane, F-22).
+
 ## US Census TIGER county subdivisions (place picker)
 
 - **File(s):** `data/tiger/subdivisions.gpkg`, layers `subdivisions` + `states` (gitignored;
