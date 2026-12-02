@@ -15,13 +15,13 @@ const THEMES = [
 export default function TopBar({ stage, onStage, hasModel, theme, onTheme }) {
   return (
     <header className={styles.bar}>
-      <a className={styles.brand} href="./" aria-label="TOPO2STL home">
+      <div className={styles.brand}>
         <Mark />
         <span className={styles.wordmark}>
           TOPO<span className={styles.wordmarkAccent}>2</span>STL
         </span>
         <span className={styles.tagline}>a place, printed</span>
-      </a>
+      </div>
       <div className={styles.center}>
         <Segmented
           value={stage}

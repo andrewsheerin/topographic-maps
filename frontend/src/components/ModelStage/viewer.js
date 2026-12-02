@@ -144,14 +144,24 @@ export class Viewer {
     this.buildBed();
     this.resetView();
 
+    // Render on demand: a frame is drawn only when the camera moved (the
+    // damped controls report that) or something in the scene changed.
     this.running = true;
+    this.dirty = true;
     const tick = () => {
       if (!this.running) return;
-      this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      const moved = this.controls.update();
+      if (moved || this.dirty) {
+        this.dirty = false;
+        this.renderer.render(this.scene, this.camera);
+      }
       this.raf = requestAnimationFrame(tick);
     };
     tick();
+  }
+
+  invalidate() {
+    this.dirty = true;
   }
 
   resize() {
@@ -160,17 +170,20 @@ export class Viewer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.invalidate();
   }
 
   applyTheme() {
     this.scene.background = new THREE.Color(cssColor('--color-stage-bg'));
     this.buildBed();
+    this.invalidate();
   }
 
   setBed(mm) {
     this.bedMm = mm;
     this.buildBed();
     this.placeModel();
+    this.invalidate();
   }
 
   buildBed() {
@@ -260,6 +273,7 @@ export class Viewer {
     this.controls.minDistance = d * 0.15;
     this.controls.maxDistance = d * 4;
     this.controls.update();
+    this.invalidate();
   }
 
   clearModel() {
@@ -325,6 +339,7 @@ export class Viewer {
         setSolid(materials[0], style.parts[key]);
       }
     }
+    this.invalidate();
   }
 
   dispose() {

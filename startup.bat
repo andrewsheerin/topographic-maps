@@ -45,10 +45,10 @@ if !NEED_NPM!==1 (
   echo Frontend dependencies up to date.
 )
 
-:: 4) API key check
+:: 4) API key note (optional: the default elevation sources need no key)
 if not exist .env (
-  echo WARNING: No .env found. Copy .env.example to .env and set OPEN_TOPO_API_KEY.
-  echo   STL generation will fail until this is configured.
+  echo Note: no .env found. The default elevation sources work without a key;
+  echo   for the OpenTopography products, copy .env.example to .env and set OPEN_TOPO_API_KEY.
 )
 
 :: 5) Launch backend and frontend in their own windows
