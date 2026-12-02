@@ -152,4 +152,13 @@
   .legend {
     display: none;
   }
+
+  /* Stack the bed controls above the attribution instead of beside it. */
+  .controls {
+    bottom: 56px;
+  }
+
+  .attribution {
+    max-width: calc(100% - 2 * var(--space-4));
+  }
 }
