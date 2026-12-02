@@ -1,0 +1,164 @@
+/* The project's settings: defaults (mirroring backend/constants.py, whose
+   comments name each value's source) and the translation into the API's
+   GenerateRequest. Numeric fields are kept as strings while editing so a
+   half-typed value never snaps. */
+
+import { extentMeters } from './geometry.js';
+
+// Nominal cell size per dataset, metres (constants.DATASET_RESOLUTION_M).
+export const DATASETS = [
+  { value: 'USGS10m', label: 'USGS 3DEP 10 m', note: 'US only', resM: 10 },
+  { value: 'USGS30m', label: 'USGS 3DEP 30 m', note: 'US only', resM: 30 },
+  { value: 'COP30', label: 'Copernicus GLO-30', note: 'global, 30 m', resM: 30 },
+  { value: 'COP90', label: 'Copernicus GLO-90', note: 'global, 90 m', resM: 90 },
+  { value: 'SRTMGL1', label: 'SRTM GL1 30 m', note: '60°N–56°S', resM: 30 },
+  { value: 'NASADEM', label: 'NASADEM 30 m', note: '60°N–56°S', resM: 30 },
+  { value: 'AW3D30', label: 'ALOS World 3D 30 m', note: 'global', resM: 30 },
+];
+
+// One extrusion line of a 0.4 mm nozzle (constants.EXTRUSION_LINE_WIDTH_MM,
+// user-provided 2026-09-03): the auto-resolution target (F-34).
+export const EXTRUSION_LINE_WIDTH_MM = 0.42;
+
+export const ROAD_CLASSES = [
+  { key: 'motorway', label: 'Motorway', width: '2.0' },
+  { key: 'trunk', label: 'Trunk', width: '1.5' },
+  { key: 'primary', label: 'Primary', width: '1.0' },
+  { key: 'secondary', label: 'Secondary', width: '0.7' },
+  { key: 'tertiary', label: 'Tertiary', width: '0.5' },
+  { key: 'residential', label: 'Residential', width: '0.3' },
+];
+
+export const DEFAULT_SETTINGS = {
+  dataset: 'USGS10m',
+  resolution: { auto: true, downsample: '1', upsample: '1' },
+  sizing: {
+    targetMaxMm: '200',
+    zScale: '2',
+    baseMm: '2',
+    cleanEdges: false,
+    clipShape: 'largest', // largest | square | custom
+    clipSide: '',
+    clipWidth: '',
+    clipHeight: '',
+  },
+  layers: {
+    water: {
+      enabled: true,
+      sea: true,
+      lakes: true,
+      streams: true,
+      namedOnly: true,
+      seaLevel: '0.5',
+      recess: '0.6',
+      river: '1.6',
+      stream: '1.0',
+      brook: '0.6',
+      streamDepth: '0.4',
+    },
+    roads: {
+      enabled: true,
+      depth: '0.5',
+      classes: ROAD_CLASSES.reduce((acc, c) => {
+        acc[c.key] = { on: true, width: c.width };
+        return acc;
+      }, {}),
+    },
+    buildings: { enabled: false, heightScale: '1', minFootprint: '1', minHeight: '0' },
+    parks: { enabled: false, recess: '0.4' },
+  },
+};
+
+const num = (v, fallback = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+/** The downsample/upsample pair that lands one cell nearest the extrusion
+    width, never coarser (F-34). Null until an area is set. */
+export function autoResolution(area, dataset, targetMaxMm) {
+  const ds = DATASETS.find((d) => d.value === dataset);
+  const extents = area ? extentMeters(area) : null;
+  const target = num(targetMaxMm);
+  if (!ds || !extents || target <= 0) return null;
+  const cellAt1x = ds.resM * (target / extents.maxM);
+  if (cellAt1x < EXTRUSION_LINE_WIDTH_MM) {
+    const down = Math.floor(EXTRUSION_LINE_WIDTH_MM / cellAt1x);
+    return { downsample: Math.min(20, Math.max(1, down)), upsample: 1 };
+  }
+  const up = Math.ceil(cellAt1x / EXTRUSION_LINE_WIDTH_MM);
+  return { downsample: 1, upsample: Math.min(4, Math.max(1, up)) };
+}
+
+/** Approximate print size of one cell (mm) and triangle count for the
+    readout; the backend measures the real raster. */
+export function resolutionReadout(area, settings) {
+  const ds = DATASETS.find((d) => d.value === settings.dataset);
+  const extents = area ? extentMeters(area) : null;
+  const target = num(settings.sizing.targetMaxMm);
+  if (!ds || !extents || target <= 0) return null;
+  const down = Math.max(1, num(settings.resolution.downsample, 1));
+  const up = Math.max(1, num(settings.resolution.upsample, 1));
+  const effResM = (ds.resM * down) / up;
+  const cellMm = effResM * (target / extents.maxM);
+  const cells = (extents.widthM / effResM) * (extents.heightM / effResM);
+  return { cellMm, triangles: 4 * cells, extents };
+}
+
+/** Settings -> GenerateRequest body. */
+export function buildGenerateRequest(area, s) {
+  const w = s.layers.water;
+  const r = s.layers.roads;
+  const b = s.layers.buildings;
+  const p = s.layers.parks;
+  const classes = ROAD_CLASSES.filter((c) => r.classes[c.key].on).map((c) => c.key);
+  const etch = {};
+  ROAD_CLASSES.forEach((c) => {
+    etch[c.key] = { width_mm: num(r.classes[c.key].width), depth_mm: num(r.depth) };
+  });
+  const clip =
+    s.sizing.cleanEdges && s.sizing.clipShape === 'square' && num(s.sizing.clipSide) > 0
+      ? { clip_width_mm: num(s.sizing.clipSide), clip_height_mm: num(s.sizing.clipSide) }
+      : s.sizing.cleanEdges &&
+          s.sizing.clipShape === 'custom' &&
+          num(s.sizing.clipWidth) > 0 &&
+          num(s.sizing.clipHeight) > 0
+        ? { clip_width_mm: num(s.sizing.clipWidth), clip_height_mm: num(s.sizing.clipHeight) }
+        : {};
+  return {
+    area,
+    dem_dataset: s.dataset,
+    resolution: {
+      downsample: Math.max(1, num(s.resolution.downsample, 1)),
+      upsample: Math.max(1, num(s.resolution.upsample, 1)),
+    },
+    sizing: {
+      target_max_mm: num(s.sizing.targetMaxMm, 200),
+      z_scale: num(s.sizing.zScale, 1),
+      base_thickness_mm: num(s.sizing.baseMm, 2),
+      clean_edges: s.sizing.cleanEdges,
+      ...clip,
+    },
+    layers: {
+      water: {
+        enabled: w.enabled,
+        sea: w.sea,
+        lakes: w.lakes,
+        streams: w.streams,
+        named_only: w.namedOnly,
+        sea_level_m: num(w.seaLevel),
+        recess_mm: num(w.recess),
+        stream_widths_mm: { river: num(w.river), stream: num(w.stream), brook: num(w.brook) },
+        stream_depth_mm: num(w.streamDepth),
+      },
+      roads: { enabled: r.enabled && classes.length > 0, classes, etch },
+      buildings: {
+        enabled: b.enabled,
+        height_scale: Math.max(0.01, num(b.heightScale, 1)),
+        min_footprint_mm2: Math.max(0, num(b.minFootprint)),
+        min_height_mm: Math.max(0, num(b.minHeight)),
+      },
+      parks: { enabled: p.enabled, recess_mm: num(p.recess) },
+    },
+  };
+}

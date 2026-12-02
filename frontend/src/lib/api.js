@@ -1,152 +1,98 @@
-/* ---------------------------------------------------------
-   fetch wrappers for the FastAPI backend.
-   All calls use RELATIVE paths so the same build works in dev
-   (via the Vite proxy) and in production (FastAPI serving dist/).
---------------------------------------------------------- */
+/* fetch wrappers for the FastAPI backend. Relative paths, so the same build
+   works in dev (Vite proxy) and when FastAPI serves dist/. Every error
+   surfaces the backend's `detail` so the UI can say what happened. */
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-/**
- * POST /api/roads -> GeoJSON FeatureCollection of road centerlines.
- */
-export async function fetchRoads(polygonGeojson, roadLevels) {
-  const res = await fetch('/api/roads', {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({
-      polygon_geojson: polygonGeojson,
-      road_levels: roadLevels,
-    }),
-  });
-
+async function readError(res, fallback) {
   const data = await res.json().catch(() => null);
-
-  if (!res.ok) {
-    const detail = data && (data.detail || data.message);
-    throw new Error(detail || `Road fetch failed (HTTP ${res.status}).`);
-  }
-
-  const fc = data?.roads_geojson;
-  if (!fc || fc.type !== 'FeatureCollection') {
-    throw new Error("Roads response wasn't a GeoJSON FeatureCollection.");
-  }
-  return fc;
+  const detail = data && (data.detail || data.message);
+  return new Error(
+    typeof detail === 'string' ? detail : `${fallback} (HTTP ${res.status}).`,
+  );
 }
 
-/**
- * POST /api/generate-stl -> binary STL blob.
- */
-export async function generateStl(body) {
-  const res = await fetch('/api/generate-stl', {
+async function getJson(url, fallback) {
+  const res = await fetch(url);
+  if (!res.ok) throw await readError(res, fallback);
+  return res.json();
+}
+
+async function postJson(url, body, fallback) {
+  const res = await fetch(url, {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'STL generation failed.');
-  }
-  return res.blob();
+  if (!res.ok) throw await readError(res, fallback);
+  return res;
 }
 
-/**
- * POST /api/generate-3mf -> binary colored-3MF blob.
- */
-export async function generate3mf(body) {
-  const res = await fetch('/api/generate-3mf', {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || '3MF generation failed.');
-  }
-  return res.blob();
+/** POST /api/generate -> job id. */
+export async function startGenerate(body) {
+  const res = await postJson('/api/generate', body, 'Could not start generating');
+  return (await res.json()).job_id;
 }
 
-/**
- * POST /api/generate-bundle -> binary ZIP blob.
- */
-export async function generateBundle(body) {
-  const res = await fetch('/api/generate-bundle', {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Bundle generation failed.');
-  }
-  return res.blob();
+/** GET /api/jobs/{id} -> status (and the model summary when done). */
+export function fetchJob(jobId) {
+  return getJson(`/api/jobs/${jobId}`, 'Lost track of the job');
 }
 
-/**
- * POST /api/upload-boundary (multipart) -> polygon GeoJSON geometry.
- * Accepts a zipped shapefile or a GeoJSON file; the backend reduces it to a
- * single WGS84 polygon. On failure the caller surfaces `detail` in the status
- * line.
- */
+/** GET /api/jobs/{id}/mesh -> the viewer's binary payload. */
+export async function fetchMesh(jobId) {
+  const res = await fetch(`/api/jobs/${jobId}/mesh`);
+  if (!res.ok) throw await readError(res, 'Could not load the model');
+  return res.arrayBuffer();
+}
+
+/** POST /api/jobs/{id}/export -> { blob, filename, colorsUsed }. */
+export async function exportModel(jobId, body) {
+  const res = await postJson(`/api/jobs/${jobId}/export`, body, 'Export failed');
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const m = cd.match(/filename="([^"]+)"/);
+  return {
+    blob,
+    filename: m ? m[1] : `terrain.${body.format}`,
+    colorsUsed: Number(res.headers.get('X-Colors-Used') || 0),
+  };
+}
+
+/** POST /api/upload-boundary (multipart) -> polygon GeoJSON geometry. */
 export async function uploadBoundary(file) {
   const formData = new FormData();
   formData.append('file', file);
-
-  const res = await fetch('/api/upload-boundary', {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Boundary upload failed.');
-  }
-
-  const data = await res.json();
-  return data.polygon_geojson;
+  const res = await fetch('/api/upload-boundary', { method: 'POST', body: formData });
+  if (!res.ok) throw await readError(res, 'Boundary upload failed');
+  return (await res.json()).polygon_geojson;
 }
 
-/**
- * GET /api/places -> ALL matching place summaries (TIGER county subdivisions).
- */
-export async function fetchPlaces({ state, q }) {
+/** GET /api/places -> every matching place summary (TIGER county subdivisions). */
+export function fetchPlaces({ state, q }) {
   const params = new URLSearchParams();
   if (state) params.set('state', state);
   if (q) params.set('q', q);
-
-  const res = await fetch(`/api/places?${params}`);
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail = data && (data.detail || data.message);
-    throw new Error(detail || `Place search failed (HTTP ${res.status}).`);
-  }
-  return data;
+  return getJson(`/api/places?${params}`, 'Place search failed');
 }
 
-/**
- * GET /api/places/{geoid} -> place with its polygon geometry.
- */
-export async function fetchPlaceDetail(geoid) {
-  const res = await fetch(`/api/places/${encodeURIComponent(geoid)}`);
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail = data && (data.detail || data.message);
-    throw new Error(detail || `Place lookup failed (HTTP ${res.status}).`);
-  }
-  return data;
+/** GET /api/places/{geoid} -> place with its polygon geometry. */
+export function fetchPlaceDetail(geoid) {
+  return getJson(`/api/places/${encodeURIComponent(geoid)}`, 'Place lookup failed');
 }
 
-/**
- * GET /api/states/{abbr} -> state outline with its polygon geometry.
- */
-export async function fetchStateOutline(abbr) {
-  const res = await fetch(`/api/states/${encodeURIComponent(abbr)}`);
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail = data && (data.detail || data.message);
-    throw new Error(detail || `State lookup failed (HTTP ${res.status}).`);
-  }
-  return data;
+/** GET /api/states/{abbr} -> state outline with its polygon geometry. */
+export function fetchStateOutline(abbr) {
+  return getJson(`/api/states/${encodeURIComponent(abbr)}`, 'State lookup failed');
+}
+
+export function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

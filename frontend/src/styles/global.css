@@ -1,4 +1,6 @@
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -8,54 +10,150 @@ body {
   margin: 0;
   font-family: var(--font-body);
   font-size: var(--text-base);
+  line-height: var(--leading);
   background: var(--color-bg);
   color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
 }
 
 #root {
   height: 100%;
 }
 
-/* ---------- Panel section chrome (shared across all panel sections) ---------- */
-
-h1 {
-  margin: 0 0 var(--space-5) 0;
-  font-size: var(--text-xl);
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-section {
-  padding: var(--space-5) 0;
-  border-top: var(--border-width) solid var(--color-border);
+p {
+  margin: 0;
 }
 
-h2 {
-  margin: 0 0 var(--space-3) 0;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+a {
+  color: var(--color-accent);
 }
 
-label {
-  font-size: var(--text-sm);
-  color: var(--color-muted);
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
 
 /* ---------- Base form controls ---------- */
 
-input,
+input[type="text"],
+input[type="number"],
+input[type="search"],
 select {
   width: 100%;
-  padding: var(--space-3);
-  margin-bottom: var(--space-3);
+  height: var(--control-height);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   border: var(--border-width) solid var(--color-border);
   background: var(--color-input-bg);
   color: var(--color-input-text);
-  font-family: var(--font-body);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
+  transition:
+    border-color var(--motion),
+    box-shadow var(--motion);
+}
+
+input[type="number"] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+[role="tab"]:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--focus-ring);
+}
+
+input:disabled,
+select:disabled {
+  opacity: 0.55;
 }
 
 select option {
-  color: var(--color-select-option);
+  color: var(--color-input-text);
+  background: var(--color-input-bg);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+input[type="range"] {
+  accent-color: var(--color-accent);
+  width: 100%;
+}
+
+input[type="color"] {
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-input-bg);
+  cursor: pointer;
+}
+
+/* ---------- Leaflet touch-ups ---------- */
+
+.leaflet-container {
+  font-family: var(--font-body);
+  background: var(--color-stage-bg);
+}
+
+.leaflet-bar a,
+.leaflet-bar a:hover,
+.leaflet-control-layers {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+
+:root[data-theme="dark"] .leaflet-draw-toolbar a,
+:root[data-theme="dark"] .leaflet-control-zoom a {
+  filter: invert(0.85) hue-rotate(180deg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .leaflet-draw-toolbar a,
+  :root:not([data-theme="light"]) .leaflet-control-zoom a {
+    filter: invert(0.85) hue-rotate(180deg);
+  }
+}
+
+.leaflet-draw-toolbar .leaflet-draw-draw-square {
+  background-image: none;
+}
+
+.leaflet-draw-toolbar .leaflet-draw-draw-square::before {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 8px auto;
+  border: 2px solid var(--color-text);
+  border-radius: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0ms;
+  }
 }

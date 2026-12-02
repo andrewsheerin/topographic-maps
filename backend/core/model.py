@@ -268,7 +268,8 @@ def build_model(
         base_mm=base_mm,
         cell_mm=cell_mm,
         grid_shape=(H, W),
-        elevation_min_m=z0,
+        # The terrain's own range (before recesses), for legends and bands.
+        elevation_min_m=float(np.nanmin(fg.z_flat)),
         elevation_max_m=zmax,
         dataset=dataset,
         attribution=attribution,
