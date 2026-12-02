@@ -171,28 +171,6 @@ def write_roads_geojson(roads_fc: dict, out_path: str) -> str:
     return out_path
 
 
-def roads_featurecollection_to_utm(roads_fc: dict, epsg: int) -> dict:
-    """Reproject a roads FeatureCollection from EPSG:4326 into the given UTM EPSG.
-
-    Output stays GeoJSON-shaped but in projected metres. A `crs` member is set
-    for convenience (note: deprecated in strict GeoJSON)."""
-    if not roads_fc.get("features"):
-        return {
-            "type": "FeatureCollection",
-            "features": [],
-            "crs": {"type": "name", "properties": {"name": f"EPSG:{epsg}"}},
-        }
-
-    gdf = gpd.GeoDataFrame.from_features(roads_fc["features"], crs="EPSG:4326").to_crs(
-        epsg
-    )
-    return {
-        "type": "FeatureCollection",
-        "features": json.loads(gdf.to_json()).get("features", []),
-        "crs": {"type": "name", "properties": {"name": f"EPSG:{epsg}"}},
-    }
-
-
 def clip_roads_gdf_to_polygon(
     gdf_roads_utm: gpd.GeoDataFrame, poly_utm
 ) -> gpd.GeoDataFrame:
