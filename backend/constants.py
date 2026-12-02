@@ -1,9 +1,10 @@
-"""Domain constants and factors for terrain/road processing.
+"""Domain constants and factors for terrain, feature and print processing.
 
 Every value here is a domain assumption. Per `.claude/rules/science-integrity.md`
-these belong to the author (PhD environmental engineer) — they are carried over
-verbatim from the original app and must not be changed without a decision logged
-in `project-management/DECISIONS.md`. Sources are named inline.
+these belong to the author (PhD environmental engineer): values marked
+"user-provided" are theirs verbatim; values marked PROPOSED (D-n) were chosen
+provisionally during the 2026-12-01 rebuild and wait for confirmation in
+`project-management/DECISIONS.md`. Sources are named inline.
 """
 
 # --- Units ---------------------------------------------------------------
@@ -11,45 +12,44 @@ in `project-management/DECISIONS.md`. Sources are named inline.
 # Millimetres per metre. Exact by definition.
 METERS_TO_MM = 1000.0
 
-# --- Road classes (carve order + fallback widths) ------------------------
+# Metres per international foot. Exact by definition (1959 agreement). Used
+# only to read OSM `height=… ft` tags.
+FEET_TO_M = 0.3048
 
-# The canonical set of OSM `highway` classes the app carves, and the fallback
-# print-width (mm) used only when the request omits a per-class width. The UI
-# normally supplies widths/depths per request (see models.schemas.RoadEtch), so
-# these act as defaults, not the operating values.
-#
-# NOTE (open decision D-1): these fallback widths differ from the UI defaults in
-# the frontend / RoadEtchParams. Carried over from the original app as-is.
-# Source: original app author defaults.
+# --- Road classes (carve widths and depth) -------------------------------
+
+# OSM `highway` classes the app carves, with the print width (mm) per class
+# and one shared depth. These are the values the UI shipped with and the
+# author prints with; `constants` and the UI now agree (D-1, PROPOSED).
+# Source: original frontend defaults, adopted as canonical 2026-12-01.
 ROAD_WIDTHS_MM = {
-    "motorway": 4.0,
-    "trunk": 3.0,
-    "primary": 2.0,
-    "secondary": 0.5,
-    "tertiary": 0.35,
-    "residential": 0.25,
+    "motorway": 2.0,
+    "trunk": 1.5,
+    "primary": 1.0,
+    "secondary": 0.7,
+    "tertiary": 0.5,
+    "residential": 0.3,
 }
+ROAD_DEPTH_MM = 0.5
 
-# Fallback recess depth (mm) when a request omits a per-class depth.
-# Source: original app author default.
-RECESS_DEPTH_MM = 2.0
+# Where road buffers overlap (junctions), the DEEPEST carve wins; depths do
+# not add up (D-2, PROPOSED; matches the carve plan's documented contract).
 
 # Sanity caps applied to per-request carve params to reject absurd input.
 # Source: original app author defaults.
 CARVE_WIDTH_CAP_MM = 50.0
 CARVE_DEPTH_CAP_MM = 20.0
 
-# --- Water: lakes + streams (F-22) ---------------------------------------
+# --- Water: sea, lakes, streams (F-22, F-28, F-33) -----------------------
 
-# Lake-surface recess below each lake's flattened plane, print mm.
+# Lake/sea-surface recess below the flattened plane, print mm.
 # Source: user-provided 2026-09-03.
 WATER_RECESS_MM = 0.6
 
 # Stream carve widths per OSM waterway class and shared depth, print mm —
-# same convention as ROAD_WIDTHS_MM: real stream widths are far below one
-# extrusion width at print scale, so print-mm values are used instead.
-# Wider classes = downstream, so streams taper toward the headwaters (F-28
-# W-4). Source: user-provided 2026-09-03.
+# real stream widths are far below one extrusion width at print scale, so
+# print-mm values are used instead. Wider classes = downstream, so streams
+# taper toward the headwaters (F-28 W-4). Source: user-provided 2026-09-03.
 STREAM_WIDTHS_MM = {
     "river": 1.6,
     "stream": 1.0,
@@ -58,8 +58,8 @@ STREAM_WIDTHS_MM = {
 STREAM_DEPTH_MM = 0.4
 
 # V-profile cross-section for stream carves (F-28 W-3): (width_fraction,
-# depth_fraction) rings applied shallow-to-deep, same ordering contract as
-# build_carve_plan. Source: user-provided 2026-09-03.
+# depth_fraction) rings applied shallow-to-deep. Source: user-provided
+# 2026-09-03.
 STREAM_PROFILE = ((1.00, 0.35), (0.60, 0.70), (0.30, 1.00))
 
 # Anti-aliasing factor for the stream carve (F-28 W-2): the buffer is
@@ -68,14 +68,14 @@ STREAM_PROFILE = ((1.00, 0.35), (0.60, 0.70), (0.30, 1.00))
 STREAM_AA_FACTOR = 4
 
 # Minimum renderable feature width, print mm: one extrusion line of a 0.4 mm
-# nozzle. Stream widths below max(cell size, this) are clamped (F-28 W-5).
+# nozzle. Stream and road widths below max(cell size, this) are clamped
+# (F-28 W-5; extended to roads in the rebuild, D-1 PROPOSED).
 # Source: user-provided 2026-09-03.
 EXTRUSION_LINE_WIDTH_MM = 0.42
 
 # Ocean threshold, metres (F-33): cells at or below this flatten to a
-# recessed sea plane and take the water color. Headroom over COP30's radar
-# noise at ~0 m without swallowing coastal lowland.
-# Source: user-confirmed 2026-09-04.
+# recessed sea plane and join the water part. Source: user-confirmed
+# 2026-09-04.
 SEA_LEVEL_MAX_M = 0.5
 
 # Percentile of the in-polygon DEM samples used as a lake's plane elevation.
@@ -87,6 +87,54 @@ WATER_LEVEL_PERCENTILE = 10
 # (brook added with F-28 W-4; note it is rare in OSM tagging).
 WATER_POLYGON_VALUES = ("lake", "reservoir", "pond")  # natural=water + water=…
 WATERWAY_VALUES = ("river", "stream", "brook")  # waterway=…
+
+# --- Parks / green space (F-45, PROPOSED D-10) ---------------------------
+
+# OSM tags that count as green space for the parks part. A print-design
+# choice, not science; the author may trim or extend the set.
+GREEN_SPACE_TAGS = {
+    "leisure": ("park", "garden", "nature_reserve", "golf_course"),
+    "landuse": (
+        "grass",
+        "forest",
+        "meadow",
+        "recreation_ground",
+        "village_green",
+        "cemetery",
+    ),
+    "natural": ("wood",),
+}
+
+# Green-space recess into the terrain, print mm; the parks part fills it
+# flush. PROPOSED (D-10): two layers at 0.2 mm.
+PARK_RECESS_MM = 0.4
+
+# --- Buildings (F-46, PROPOSED D-9) --------------------------------------
+
+# Height per storey when only `building:levels` is tagged. The brief's
+# "about 3 m".
+BUILDING_LEVEL_HEIGHT_M = 3.0
+
+# Height when neither `height` nor `building:levels` is tagged: a two-storey
+# house. PROPOSED.
+BUILDING_DEFAULT_HEIGHT_M = 6.0
+
+# Buildings whose footprint prints smaller than this are dropped: roughly a
+# 1 mm square, two extrusion lines each way. PROPOSED.
+BUILDING_MIN_FOOTPRINT_MM2 = 1.0
+
+# --- Parts (F-45, PROPOSED D-7/D-8) --------------------------------------
+
+# A feature part (water, roads, parks) fills the recess carved for it, flush
+# with the surrounding surface, and reaches this far below the carved
+# terrain so that its edges never thin to zero and the slicer sees no gap.
+# Half a 0.2 mm layer. PROPOSED.
+PART_EMBED_MM = 0.1
+
+# When a grid cell touches more than one feature, the part it joins, highest
+# priority first. A road across a lake prints as road (a causeway); a pond in
+# a park prints as water. PROPOSED.
+PART_PRIORITY = ("roads", "water", "parks")
 
 # --- Mesh / print guards -------------------------------------------------
 
@@ -119,9 +167,25 @@ DATASET_ALIASES = {
 # Datasets that must use the USGS DEM endpoint rather than the global one.
 USGSDEM_DATASETS = {"USGS10m", "USGS30m"}
 
-# --- Overpass (OSM roads) ------------------------------------------------
+# Nominal cell size per dataset, metres: drives the UI's resolution readout
+# and auto-resolution only; the backend always measures the real raster.
+DATASET_RESOLUTION_M = {
+    "USGS10m": 10,
+    "USGS30m": 30,
+    "SRTMGL1": 30,
+    "COP30": 30,
+    "COP90": 90,
+    "NASADEM": 30,
+    "AW3D30": 30,
+}
 
-# Public Overpass endpoints, tried in order with retries (see core.roads).
+# Margin added around the area's bounding box when requesting the DEM,
+# degrees (~100 m), so reprojection has data past the edge to sample.
+DEM_FETCH_MARGIN_DEG = 0.001
+
+# --- Overpass (OSM features) ---------------------------------------------
+
+# Public Overpass endpoints, tried in order with retries (see core.osm).
 # overpass.nchc.org.tw removed 2026-09-03 (F-24): its DNS no longer resolves.
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -130,4 +194,29 @@ OVERPASS_ENDPOINTS = [
 
 # Identifying User-Agent per OSM usage policy. overpass-api.de rejects the
 # default python-requests agent with HTTP 406 (verified 2026-09-03, F-24).
-OVERPASS_USER_AGENT = "TOPO2STL/1.0 (personal terrain-print app)"
+# Contact email left out of the public repo (D-6).
+OVERPASS_USER_AGENT = "TOPO2STL/2.0 (personal terrain-print app)"
+
+# Server-side query timeout and the HTTP read timeout wrapping it, seconds.
+OVERPASS_QUERY_TIMEOUT_S = 90
+OVERPASS_HTTP_TIMEOUT_S = 100
+
+# --- Cache ---------------------------------------------------------------
+
+# Downloaded DEMs are static: cached without expiry, keyed by dataset and
+# bounds. Overpass results expire after a week so edits in OSM show up and
+# the public servers aren't hit for every repeat of the same area.
+OSM_CACHE_TTL_S = 7 * 24 * 3600
+
+# --- Attribution (shown in the app and written into exports) ------------
+
+ATTRIBUTION_OSM = "Features © OpenStreetMap contributors (ODbL)"
+ATTRIBUTION_DEM = {
+    "USGS10m": "Elevation: USGS 3DEP 1/3 arc-second via OpenTopography",
+    "USGS30m": "Elevation: USGS 3DEP 1 arc-second via OpenTopography",
+    "SRTMGL1": "Elevation: NASA SRTM GL1 via OpenTopography",
+    "COP30": "Elevation: Copernicus DEM GLO-30 © ESA via OpenTopography",
+    "COP90": "Elevation: Copernicus DEM GLO-90 © ESA via OpenTopography",
+    "NASADEM": "Elevation: NASADEM via OpenTopography",
+    "AW3D30": "Elevation: JAXA ALOS World 3D 30 m via OpenTopography",
+}

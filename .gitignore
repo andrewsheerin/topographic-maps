@@ -40,6 +40,7 @@ Thumbs.db
 data/*.db
 data/generated/
 data/tiger/
+data/cache/
 terrain_stl_*
 *.stl
 *.zip

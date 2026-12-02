@@ -7,16 +7,14 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from api.generate import router as generate_router
 from api.places import router as places_router
-from api.roads import router as roads_router
-from api.terrain import router as terrain_router
 from api.upload import router as upload_router
 
 app = FastAPI(title="TOPO2STL")
 
+app.include_router(generate_router)
 app.include_router(places_router)
-app.include_router(roads_router)
-app.include_router(terrain_router)
 app.include_router(upload_router)
 
 # Serve the built React frontend at / when it exists (the local "just run it"

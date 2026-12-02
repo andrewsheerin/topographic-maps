@@ -1,8 +1,13 @@
-"""DEM acquisition and preparation: download from OpenTopography, clip to the
-polygon, reproject to UTM, and read into a numpy array.
+"""DEM acquisition and preparation: download from OpenTopography (cached),
+then entirely in memory: crop to the area, reproject to its UTM zone at the
+working resolution, mask outside the area. No intermediate files.
 
-CRS handling is explicit throughout (see science-integrity: CRS is never
-assumed, nodata is never silently filled)."""
+CRS handling is explicit throughout (science-integrity: CRS is never assumed,
+nodata is never silently filled). Nodata becomes NaN before any resampling,
+so averaging can't smear a sentinel value into valid cells (closes F-30)."""
+
+import math
+from dataclasses import dataclass
 
 import geopandas as gpd
 import numpy as np
@@ -11,179 +16,164 @@ import rasterio.warp
 import requests
 from pyproj import CRS
 from rasterio.enums import Resampling
-from rasterio.mask import mask as rio_mask
+from rasterio.features import geometry_mask
+from rasterio.io import MemoryFile
 from rasterio.transform import Affine
+from shapely.geometry.base import BaseGeometry
 
 import config
 import constants
+from core.cache import cache_key, cached
+from core.geometry import utm_epsg_from_lon_lat
 
 
-def _normalize_dataset(name: str) -> str:
+@dataclass
+class Grid:
+    """A working DEM: metres, NaN outside the area or where the source has
+    no data. `transform` maps (col, row) pixel corners to UTM metres; the
+    mesh treats pixel centres as vertices. `px_m` is the square cell size."""
+
+    dem: np.ndarray  # (H, W) float32, metres
+    transform: Affine
+    px_m: float
+    epsg: int
+    poly_utm: BaseGeometry
+
+
+def normalize_dataset(name: str) -> str:
     if not name:
         return constants.DEFAULT_DATASET
     name = str(name).strip()
-    return constants.DATASET_ALIASES.get(name, name)
+    if name not in constants.DATASET_ALIASES:
+        raise RuntimeError(
+            f"Unknown DEM dataset {name!r}. "
+            f"Choose one of: {', '.join(constants.DATASET_ALIASES)}."
+        )
+    return constants.DATASET_ALIASES[name]
 
 
-def download_dem(w, s, e, n, out_path, dataset="USGS10m"):
-    """Download a GeoTIFF DEM for the bounds (w, s, e, n) in WGS84 degrees.
-
-    USGS products come from /API/usgsdem; all others from /API/globaldem.
-    """
+def _request_dem(dataset: str, w: float, s: float, e: float, n: float) -> bytes:
     api_key = config.require_opentopo_api_key()
-    dataset = _normalize_dataset(dataset)
-
     if dataset in constants.USGSDEM_DATASETS:
         url = "https://portal.opentopography.org/API/usgsdem"
-        params = dict(
-            datasetName=dataset,
-            west=w,
-            south=s,
-            east=e,
-            north=n,
-            outputFormat="GTiff",
-            API_Key=api_key,
-        )
-        r = requests.get(url, params=params, timeout=180)
-        if not r.ok:
-            raise RuntimeError(
-                "OpenTopography USGSDEM request failed "
-                f"(HTTP {r.status_code}) for datasetName='{dataset}'. Response: {r.text.strip()}"
-            )
+        params = dict(datasetName=dataset)
     else:
         url = "https://portal.opentopography.org/API/globaldem"
-        params = dict(
-            demtype=dataset,
-            west=w,
-            south=s,
-            east=e,
-            north=n,
-            outputFormat="GTiff",
-            API_Key=api_key,
-        )
-        r = requests.get(url, params=params, timeout=180)
-        if not r.ok:
-            raise RuntimeError(
-                "OpenTopography GlobalDEM request failed "
-                f"(HTTP {r.status_code}) for demtype='{dataset}'. Response: {r.text.strip()}"
-            )
-
-    with open(out_path, "wb") as f:
-        f.write(r.content)
-
-
-def clip_dem_by_polygon(dem_path, polygon, crs, out_path):
-    """Crop a DEM to `polygon` (given in `crs`), reprojecting the polygon to the
-    raster's CRS first."""
-    gdf = gpd.GeoDataFrame(geometry=[polygon], crs=crs)
-    with rasterio.open(dem_path) as src:
-        gdf = gdf.to_crs(src.crs)
-        out, transform = rio_mask(src, gdf.geometry, crop=True)
-        meta = src.meta.copy()
-        meta.update(
-            {
-                "height": out.shape[1],
-                "width": out.shape[2],
-                "transform": transform,
-            }
-        )
-        with rasterio.open(out_path, "w", **meta) as dst:
-            dst.write(out)
-
-
-def reproject_dem(src_path, dst_path, epsg):
-    """Reproject a DEM to the target EPSG, preserving nodata so it does not
-    become a huge 'valid' elevation."""
-    with rasterio.open(src_path) as src:
-        dst_crs = CRS.from_epsg(epsg)
-        transform, w, h = rasterio.warp.calculate_default_transform(
-            src.crs, dst_crs, src.width, src.height, *src.bounds
-        )
-        meta = src.meta.copy()
-
-        src_nodata = src.nodata
-        dst_nodata = src_nodata if src_nodata is not None else -9999.0
-
-        meta.update(
-            {
-                "crs": dst_crs,
-                "transform": transform,
-                "width": w,
-                "height": h,
-                "nodata": dst_nodata,
-            }
-        )
-
-        with rasterio.open(dst_path, "w", **meta) as dst:
-            rasterio.warp.reproject(
-                rasterio.band(src, 1),
-                rasterio.band(dst, 1),
-                src_transform=src.transform,
-                src_crs=src.crs,
-                src_nodata=src_nodata,
-                dst_transform=transform,
-                dst_crs=dst_crs,
-                dst_nodata=dst_nodata,
-                resampling=Resampling.bilinear,
-            )
-
-
-def upsample_dem(data, transform, factor, epsg):
-    """Bilinear-upsample a DEM array by an integer factor (F-28 W-1).
-
-    Invents no new terrain information — it only buys placement resolution
-    for water carving and coloring (a triangle gets exactly one color, so
-    sub-cell colored streams need a finer grid). NaN nodata is honored by
-    GDAL's resampler (excluded from interpolation weights), so nodata gaps
-    stay gaps. Returns (data, px_m, transform)."""
-    factor = int(factor)
-    if factor <= 1:
-        return data, abs(transform.a), transform
-
-    h, w = data.shape
-    dst_transform = transform * Affine.scale(1.0 / factor)
-    dst = np.full((h * factor, w * factor), np.nan, dtype=np.float32)
-    crs = CRS.from_epsg(epsg)
-    rasterio.warp.reproject(
-        data,
-        dst,
-        src_transform=transform,
-        src_crs=crs,
-        src_nodata=np.nan,
-        dst_transform=dst_transform,
-        dst_crs=crs,
-        dst_nodata=np.nan,
-        resampling=Resampling.bilinear,
+        params = dict(demtype=dataset)
+    params.update(
+        west=w, south=s, east=e, north=n, outputFormat="GTiff", API_Key=api_key
     )
-    return dst, abs(dst_transform.a), dst_transform
+    r = requests.get(url, params=params, timeout=180)
+    if not r.ok:
+        raise RuntimeError(
+            f"OpenTopography request failed (HTTP {r.status_code}) for "
+            f"dataset {dataset!r}: {r.text.strip()[:300]}"
+        )
+    return r.content
 
 
-def read_dem(path, downsample):
-    """Read band 1 as float32 metres, optionally averaging-downsampled. Nodata
-    is masked to NaN (never silently filled). Returns (data, px_m, transform)."""
-    with rasterio.open(path) as src:
-        transform = src.transform
+def fetch_dem(dataset: str, bounds_wgs84: tuple[float, float, float, float]) -> bytes:
+    """GeoTIFF bytes for the WGS84 bounds (w, s, e, n), padded by
+    DEM_FETCH_MARGIN_DEG, from the disk cache when the same request was made
+    before (DEMs are static, so the cache never expires)."""
+    dataset = normalize_dataset(dataset)
+    m = constants.DEM_FETCH_MARGIN_DEG
+    w, s, e, n = bounds_wgs84
+    box = (round(w - m, 6), round(s - m, 6), round(e + m, 6), round(n + m, 6))
+    key = cache_key("dem", dataset, box)
+    return cached("dem", key, lambda: _request_dem(dataset, *box), ttl_s=None)
+
+
+def prepare_grid(
+    polygon_wgs84: BaseGeometry,
+    dem_bytes: bytes,
+    downsample: int = 1,
+    upsample: int = 1,
+) -> Grid:
+    """Downloaded GeoTIFF -> working grid in the area's UTM zone.
+
+    One warp does reprojection and resampling together: the native UTM cell
+    size times `downsample` / `upsample`. Coarsening averages source cells
+    (nodata excluded, as NaN); refining is bilinear, which invents no terrain
+    information and only buys placement resolution for features (F-28 W-1).
+    Cells outside the area polygon are NaN."""
+    lon, lat = polygon_wgs84.centroid.coords[0]
+    epsg = utm_epsg_from_lon_lat(lon, lat)
+    dst_crs = CRS.from_epsg(epsg)
+
+    with MemoryFile(dem_bytes) as mem, mem.open() as src:
+        src_crs = src.crs
+        if src_crs is None:
+            raise RuntimeError("The downloaded DEM has no CRS; refusing to guess.")
+        # Crop to the area's bounds in the source CRS (plus one pixel).
+        poly_src = (
+            gpd.GeoSeries([polygon_wgs84], crs="EPSG:4326").to_crs(src_crs).iloc[0]
+        )
+        window = (
+            rasterio.windows.from_bounds(*poly_src.bounds, transform=src.transform)
+            .round_offsets()
+            .round_lengths()
+        )
+        window = rasterio.windows.Window(
+            max(0, window.col_off - 1),
+            max(0, window.row_off - 1),
+            min(src.width - max(0, window.col_off - 1), window.width + 2),
+            min(src.height - max(0, window.row_off - 1), window.height + 2),
+        )
+        data = src.read(1, window=window).astype(np.float32)
+        src_transform = src.window_transform(window)
         nodata = src.nodata
-
-        if downsample > 1:
-            data = src.read(
-                1,
-                out_shape=(
-                    max(1, src.height // downsample),
-                    max(1, src.width // downsample),
-                ),
-                resampling=Resampling.average,
-            )
-            transform = transform * Affine.scale(downsample)
-        else:
-            data = src.read(1)
-
-        px_m = abs(transform.a)
-
-    data = data.astype(np.float32)
 
     if nodata is not None and np.isfinite(nodata):
         data[data == np.float32(nodata)] = np.nan
-
     data[~np.isfinite(data)] = np.nan
-    return data, px_m, transform
+    if not np.isfinite(data).any():
+        raise RuntimeError(
+            "The DEM has no valid elevation inside this area. The dataset may "
+            "not cover it; try another dataset."
+        )
+
+    # Native UTM grid for this extent, then scale it to the working
+    # resolution. Square cells (calculate_default_transform guarantees it).
+    h, w = data.shape
+    src_bounds = rasterio.transform.array_bounds(h, w, src_transform)
+    t_native, w_native, h_native = rasterio.warp.calculate_default_transform(
+        src_crs, dst_crs, w, h, *src_bounds
+    )
+    px_native = abs(t_native.a)
+    factor = max(1, int(downsample)) / max(1, int(upsample))
+    px_m = px_native * factor
+    w_dst = max(2, math.ceil(w_native / factor))
+    h_dst = max(2, math.ceil(h_native / factor))
+    transform = Affine(px_m, 0.0, t_native.c, 0.0, -px_m, t_native.f)
+
+    dst = np.full((h_dst, w_dst), np.nan, dtype=np.float32)
+    rasterio.warp.reproject(
+        data,
+        dst,
+        src_transform=src_transform,
+        src_crs=src_crs,
+        src_nodata=np.nan,
+        dst_transform=transform,
+        dst_crs=dst_crs,
+        dst_nodata=np.nan,
+        resampling=Resampling.average if factor > 1 else Resampling.bilinear,
+    )
+
+    poly_utm = gpd.GeoSeries([polygon_wgs84], crs="EPSG:4326").to_crs(epsg).iloc[0]
+    # buffer(0) adds no margin (F-18) — it only normalizes any invalidity
+    # introduced by reprojection.
+    poly_utm = poly_utm.buffer(0.0)
+    inside = geometry_mask(
+        [poly_utm], out_shape=dst.shape, transform=transform, invert=True
+    )
+    dst[~inside] = np.nan
+
+    if not np.isfinite(dst).any():
+        raise RuntimeError(
+            "No elevation samples fall inside the area at this resolution; "
+            "the area is too small for the dataset, or lies outside its coverage."
+        )
+    return Grid(
+        dem=dst, transform=transform, px_m=float(px_m), epsg=epsg, poly_utm=poly_utm
+    )

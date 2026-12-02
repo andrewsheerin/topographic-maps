@@ -9,7 +9,8 @@ and licenses are on the record.
 
 ## OpenTopography DEMs
 
-- **File(s):** none stored; fetched per request as GeoTIFF to a temp dir (`core/dem.py`).
+- **File(s):** none committed; fetched per request as GeoTIFF (`core/dem.py`), cached without
+  expiry under `data/cache/dem/` (gitignored), processed in memory.
 - **Source / citation:** OpenTopography API — `/API/usgsdem` (USGS products) and `/API/globaldem`
   (global products). https://portal.opentopography.org/
 - **Version / retrieved:** per request, at run time. Requires `OPEN_TOPO_API_KEY`.
@@ -49,20 +50,36 @@ and licenses are on the record.
   statistical Census County Divisions elsewhere. Approach ported from swpt-app (F-79/D-28),
   which chose subdivisions over TIGER Places to avoid unincorporated gaps.
 
-## OpenStreetMap roads (Overpass)
+## OpenStreetMap features (Overpass): roads, water, buildings, green space
 
-- **File(s):** none stored; fetched per request, exported as GeoJSON inside the ZIP bundle.
+- **File(s):** none committed; fetched per generation in ONE Overpass query (`core/osm.py`),
+  the raw JSON cached for 7 days under `data/cache/osm/` (gitignored).
 - **Source / citation:** OpenStreetMap contributors, via the Overpass API
-  (`core/roads.py`, endpoints in `constants.OVERPASS_ENDPOINTS`).
-- **Version / retrieved:** live at run time (current OSM data).
+  (endpoints in `constants.OVERPASS_ENDPOINTS`; identifying User-Agent per OSM policy).
+- **Version / retrieved:** live at run time (current OSM data), or the cached copy's date.
 - **License / terms:** ODbL 1.0 — attribution "© OpenStreetMap contributors" required; share-alike
-  applies to derived databases.
+  applies to derived databases. The app shows the attribution and writes it into every export
+  (3MF metadata, STL header).
 - **CRS / datum:** returned in EPSG:4326 (WGS84); reprojected to the terrain's UTM zone before
-  buffering/clipping/carving.
+  buffering/clipping/rasterizing.
 - **Temporal coverage:** current snapshot at fetch time.
-- **Units:** geographic degrees (source); metres after UTM reprojection. Carve widths/depths are
-  print millimetres.
-- **Nodata convention:** n/a (vector).
-- **Derived from / lineage:** primary (OSM `highway` ways for the requested classes).
-- **Known limitations / uncertainty:** OSM completeness/accuracy varies by area; dense polygon rings
-  are downsampled to keep Overpass queries within timeout.
+- **Units:** geographic degrees (source); metres after UTM reprojection. Carve widths/depths and
+  part dimensions are print millimetres. Building heights: metres from the `height` tag (`ft`
+  converted at 0.3048 m/ft), else `building:levels` × 3.0 m, else 6.0 m (D-9, PROPOSED).
+- **Nodata convention:** n/a (vector). An untagged height is a *default*, counted and reported
+  per model (`height_sources`), never silent.
+- **Derived from / lineage:** primary. Tag selections: roads `highway` ∈ `constants.ROAD_WIDTHS_MM`;
+  lakes `natural=water` + `water` ∈ lake|reservoir|pond (ways and multipolygon relations);
+  waterways `waterway` ∈ river|stream|brook (optionally named only, F-31); buildings `building=*`
+  (not `no`) ways and multipolygon relations; green space `constants.GREEN_SPACE_TAGS` (D-10).
+- **Known limitations / uncertainty:** OSM completeness varies by area (heights especially: most US
+  buildings carry no `height` or `building:levels`); dense polygon rings are thinned to keep
+  Overpass queries within timeout; multi-part areas are queried by their convex hull and clipped
+  back. Overpass public servers are rate-limited and sometimes slow (40–80 s per call seen
+  2026-12-01), which the cache mitigates on repeats.
+
+## Cache (`data/cache/`, gitignored)
+
+- Raw downloaded inputs keyed by a hash of the request: `dem/` (GeoTIFF bytes, no expiry — DEM
+  products are static) and `osm/` (Overpass JSON, 7-day TTL, `constants.OSM_CACHE_TTL_S`).
+  Delete the folder to force fresh downloads. Nothing derived is cached.

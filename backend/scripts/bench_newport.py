@@ -1,134 +1,124 @@
-"""Time the pipeline on Newport, RI at typical settings, step by step.
+"""Time the pipeline on Newport, RI at typical settings, step by step, then
+export and validate both formats.
 
-Run from the repo root:  .venv/Scripts/python.exe backend/scripts/bench_newport.py [3mf|stl]
+Run from the repo root:
+    .venv/Scripts/python.exe backend/scripts/bench_newport.py [full|terrain]
 
-Settings mirror what the UI sends for a 200 mm USGS 10 m print with roads,
-water (sea + lakes + streams) and three elevation bands. Network steps vary
-run to run; the mesh steps don't.
+`full` (default) is a 200 mm USGS 10 m print with roads, water (sea + lakes +
+streams), buildings and parks; `terrain` has every layer off (no Overpass).
+The first run of an area downloads; the second hits data/cache (DEM and OSM
+responses). Settings mirror what the UI sends.
 """
 
-import functools
 import os
 import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from shapely.geometry import shape  # noqa: E402
+import trimesh  # noqa: E402
 
-from core import dem as dem_mod  # noqa: E402
-from core import mesh as mesh_mod  # noqa: E402
 from core import pipeline, places  # noqa: E402
-from core import roads as roads_mod  # noqa: E402
-from core import threemf as threemf_mod  # noqa: E402
-from core import water as water_mod  # noqa: E402
+from core.model import export_3mf_bytes, export_stl_bytes  # noqa: E402
+from core.stl import read_stl  # noqa: E402
+from core.threemf import read_3mf  # noqa: E402
+from models.schemas import GenerateRequest  # noqa: E402
 
 NEWPORT_GEOID = "4400549960"  # TIGER county subdivision: Newport city, RI
-TIMES = []
 
-
-def _wrap(mod, name):
-    fn = getattr(mod, name)
-
-    @functools.wraps(fn)
-    def timed(*a, **k):
-        t = time.perf_counter()
-        try:
-            return fn(*a, **k)
-        finally:
-            TIMES.append((f"{mod.__name__}.{name}", time.perf_counter() - t))
-
-    setattr(mod, name, timed)
-
-
-for _m, _n in [
-    (dem_mod, "download_dem"),
-    (dem_mod, "clip_dem_by_polygon"),
-    (dem_mod, "reproject_dem"),
-    (dem_mod, "read_dem"),
-    (dem_mod, "upsample_dem"),
-    (water_mod, "fetch_water_overpass"),
-    (roads_mod, "fetch_roads_geojson_overpass"),
-    (mesh_mod, "flatten_sea"),
-    (mesh_mod, "flatten_water"),
-    (mesh_mod, "carve_streams"),
-    (mesh_mod, "carve_roads"),
-    (mesh_mod, "dem_to_mesh"),
-    (mesh_mod, "add_base"),
-    (mesh_mod, "classify_terrain_cells"),
-    (mesh_mod, "face_classes_for_solid"),
-    (threemf_mod, "write_3mf"),
-]:
-    _wrap(_m, _n)
-
-ROAD_ETCH = {
-    k: {"width_mm": w, "depth_mm": 0.5}
-    for k, w in dict(
-        motorway=2.0,
-        trunk=1.5,
-        primary=1.0,
-        secondary=0.7,
-        tertiary=0.5,
-        residential=0.3,
-    ).items()
-}
-WATER = dict(
-    lakes=True,
-    streams=True,
-    sea=True,
-    sea_level_m=0.5,
-    named_only=True,
-    recess_mm=0.6,
-    stream_widths_mm={"river": 1.6, "stream": 1.0, "brook": 0.6},
-    stream_depth_mm=0.4,
-)
 # Bench-only colors; they are not defaults anywhere in the app.
-COLOR = {
-    "water_color": "#2B6CB0",
-    "bands": [
-        {"upto_m": 10.0, "color": "#C8D8A8"},
-        {"upto_m": 40.0, "color": "#8FAE6A"},
-        {"upto_m": None, "color": "#6B7F4E"},
-    ],
+COLORS = {
+    "terrain": "#D9CBA3",
+    "water": "#2B6CB0",
+    "roads": "#3A3A3A",
+    "parks": "#6FA85C",
+    "buildings": "#B8B8B8",
 }
+BANDS = [
+    {"upto_m": 10.0, "color": "#C8D8A8"},
+    {"upto_m": 40.0, "color": "#8FAE6A"},
+    {"upto_m": None, "color": "#6B7F4E"},
+]
 
 
-def main(which="3mf"):
-    poly = shape(places.get_place(NEWPORT_GEOID)["geometry"])
-    common = dict(
-        polygon_wgs84=poly,
+def request(mode: str) -> GenerateRequest:
+    on = mode == "full"
+    return GenerateRequest(
+        area=places.get_place(NEWPORT_GEOID)["geometry"],
         dem_dataset="USGS10m",
-        downsample=1,
-        dem_upsample=1,
-        z_scale=2.0,
-        target_max_mm=200.0,
-        base_thickness_mm=2.0,
+        resolution={"downsample": 1, "upsample": 1},
+        sizing={"target_max_mm": 200.0, "z_scale": 2.0, "base_thickness_mm": 2.0},
+        layers={
+            "water": {"enabled": on},
+            "roads": {"enabled": on},
+            "buildings": {"enabled": on},
+            "parks": {"enabled": on},
+        },
     )
+
+
+def main(mode: str = "full") -> None:
     t0 = time.perf_counter()
-    try:
-        if which == "3mf":
-            out = pipeline.generate_3mf_from_polygon(
-                **common,
-                color=COLOR,
-                road_levels=list(ROAD_ETCH),
-                road_etch=ROAD_ETCH,
-                water=WATER,
-            )
-        elif which == "mesh":
-            # No Overpass: sea by elevation only, then the colored 3MF — the
-            # geometry and writer costs on their own.
-            out = pipeline.generate_3mf_from_polygon(
-                **common, color=COLOR, water={**WATER, "lakes": False, "streams": False}
-            )
-        else:
-            out = pipeline.generate_stl_from_polygon(**common, water=WATER)
-    finally:
-        total = time.perf_counter() - t0
-        print(f"\n== {which}: total {total:.1f} s")
-        for name, dt in TIMES:
-            print(f"  {dt:7.2f} s  {name}")
-    print(f"output {os.path.getsize(out) / 1e6:.1f} MB: {out}")
+
+    def progress(step, frac, detail):
+        print(f"  [{time.perf_counter() - t0:6.1f} s] {step:<9} {frac:4.0%}  {detail}")
+
+    model = pipeline.generate(request(mode), progress)
+    gen_s = time.perf_counter() - t0
+    print(f"\n== {mode}: generated in {gen_s:.1f} s")
+    for k, v in model.timings.items():
+        print(f"  {v:7.2f} s  {k}")
+    print(
+        f"  size {tuple(round(v, 2) for v in model.size_mm)} mm, cell {model.cell_mm:.3f} mm"
+    )
+    for p in model.parts:
+        s = p.summary()
+        extra = f", {s['count']} buildings" if "count" in s else ""
+        print(
+            f"  {p.name:<10} {s['faces']:>9,} faces  {s['volume_mm3']:>10,.0f} mm³{extra}"
+        )
+    print(f"  counts: {model.counts}")
+
+    include = [p.key for p in model.parts]
+    t = time.perf_counter()
+    stl = export_stl_bytes(model, ["terrain", "buildings"])
+    t_stl = time.perf_counter() - t
+    t = time.perf_counter()
+    mf_feature = export_3mf_bytes(
+        model, mode="feature", colors=COLORS, bands=None, include=include
+    )
+    t_3mf = time.perf_counter() - t
+    t = time.perf_counter()
+    mf_bands = export_3mf_bytes(
+        model, mode="elevation", colors=COLORS, bands=BANDS, include=include
+    )
+    t_3mf_b = time.perf_counter() - t
+    print(
+        f"\n  export: STL {t_stl:.2f} s ({len(stl) / 1e6:.1f} MB) · "
+        f"3MF by feature {t_3mf:.2f} s ({len(mf_feature) / 1e6:.1f} MB) · "
+        f"3MF by elevation {t_3mf_b:.2f} s ({len(mf_bands) / 1e6:.1f} MB)"
+    )
+
+    # Validate: reload both, check watertightness and the printed size.
+    t = time.perf_counter()
+    m = read_stl(stl)
+    ext = m.bounds[1] - m.bounds[0]
+    print(
+        f"  STL reload: watertight={m.is_watertight} "
+        f"size={tuple(round(v, 3) for v in ext)} ({time.perf_counter() - t:.1f} s)"
+    )
+    t = time.perf_counter()
+    parts = read_3mf(mf_feature)
+    for p in parts:
+        pm = trimesh.Trimesh(p.vertices_mm, p.faces, process=False)
+        e = pm.bounds[1] - pm.bounds[0]
+        print(
+            f"  3MF {p.name:<10} color {p.color} watertight={pm.is_watertight} "
+            f"size={tuple(round(v, 3) for v in e)}"
+        )
+    print(f"  3MF reload took {time.perf_counter() - t:.1f} s")
+    print(f"\n  total wall time {time.perf_counter() - t0:.1f} s")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "3mf")
+    main(sys.argv[1] if len(sys.argv) > 1 else "full")
