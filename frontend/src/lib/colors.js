@@ -13,12 +13,15 @@ export const PART_LABELS = {
   buildings: 'Buildings',
 };
 
+// Andrew's filaments (2026-12-11): Bambu PETG reflex blue, basic pine
+// green, gray and white; he also owns black (#000000). Buildings share the
+// roads' white so a full model fits four AMS slots.
 export const DEFAULT_PART_COLORS = {
-  terrain: '#D9CBA3',
-  water: '#2F6FC4',
-  roads: '#3B3B3B',
-  parks: '#6E9F5A',
-  buildings: '#C9C2B4',
+  terrain: '#7F7E83',
+  water: '#001489',
+  roads: '#FFFFFF',
+  parks: '#034638',
+  buildings: '#FFFFFF',
 };
 
 export const BAND_PALETTES = {

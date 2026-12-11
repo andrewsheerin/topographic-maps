@@ -4,7 +4,7 @@ import Switch from '../ui/Switch.jsx';
 import { ROAD_CLASSES } from '../../lib/settings.js';
 import styles from './LayersSection.module.css';
 
-function Num({ id, value, onChange, step = 'any', min = '0', disabled = false }) {
+function Num({ id, value, onChange, step = '0.1', min = '0', disabled = false }) {
   return (
     <input
       id={id}
@@ -97,7 +97,7 @@ export default function LayersSection({ layers, onLayer, onRoadClass, widthFloor
                   </label>
                   <input
                     type="number"
-                    step="any"
+                    step="0.1"
                     min="0"
                     aria-label={`${c.label} width (mm)`}
                     value={roads.classes[c.key].width}

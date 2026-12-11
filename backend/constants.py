@@ -19,18 +19,20 @@ FEET_TO_M = 0.3048
 # --- Road classes (carve widths and depth) -------------------------------
 
 # OSM `highway` classes the app carves, with the print width (mm) per class
-# and one shared depth. These are the values the UI shipped with and the
-# author prints with; `constants` and the UI now agree (D-1, PROPOSED).
-# Source: original frontend defaults, adopted as canonical 2026-12-01.
+# and one shared depth; the UI's defaults mirror these (D-1).
+# Andrew asked for thinner roads, about 0.5 mm, and left the values to
+# Claude (2026-12-11, D-1): the minor classes sit at 0.5 mm, just above the
+# 0.42 mm floor, with a small step up for major roads. Depth 0.4 mm is two
+# 0.2 mm layers, the same as parks and streams.
 ROAD_WIDTHS_MM = {
-    "motorway": 2.0,
-    "trunk": 1.5,
-    "primary": 1.0,
-    "secondary": 0.7,
+    "motorway": 0.8,
+    "trunk": 0.7,
+    "primary": 0.6,
+    "secondary": 0.5,
     "tertiary": 0.5,
-    "residential": 0.3,
+    "residential": 0.5,
 }
-ROAD_DEPTH_MM = 0.5
+ROAD_DEPTH_MM = 0.4
 
 # Where road buffers overlap (junctions), the DEEPEST carve wins; depths do
 # not add up (D-2, PROPOSED; matches the carve plan's documented contract).

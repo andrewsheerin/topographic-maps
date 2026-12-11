@@ -62,7 +62,7 @@ export default function SizeSection({ settings, readout, onDataset, onSizing, on
           id="baseMm"
           type="number"
           min="0.5"
-          step="0.5"
+          step="0.1"
           value={sizing.baseMm}
           onChange={(e) => onSizing('baseMm', e.target.value)}
         />

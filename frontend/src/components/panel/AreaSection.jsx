@@ -71,7 +71,7 @@ export default function AreaSection({
                 id="squareSide"
                 type="number"
                 min="0"
-                step="any"
+                step="0.1"
                 value={squareSide}
                 onChange={(e) => setSquareSide(e.target.value)}
               />

@@ -25,12 +25,12 @@ export const DATASETS = [
 export const EXTRUSION_LINE_WIDTH_MM = 0.42;
 
 export const ROAD_CLASSES = [
-  { key: 'motorway', label: 'Motorway', width: '2.0' },
-  { key: 'trunk', label: 'Trunk', width: '1.5' },
-  { key: 'primary', label: 'Primary', width: '1.0' },
-  { key: 'secondary', label: 'Secondary', width: '0.7' },
+  { key: 'motorway', label: 'Motorway', width: '0.8' },
+  { key: 'trunk', label: 'Trunk', width: '0.7' },
+  { key: 'primary', label: 'Primary', width: '0.6' },
+  { key: 'secondary', label: 'Secondary', width: '0.5' },
   { key: 'tertiary', label: 'Tertiary', width: '0.5' },
-  { key: 'residential', label: 'Residential', width: '0.3' },
+  { key: 'residential', label: 'Residential', width: '0.5' },
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS = {
     },
     roads: {
       enabled: true,
-      depth: '0.5',
+      depth: '0.4',
       classes: ROAD_CLASSES.reduce((acc, c) => {
         acc[c.key] = { on: true, width: c.width };
         return acc;
