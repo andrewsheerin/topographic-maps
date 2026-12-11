@@ -10,6 +10,7 @@ from core.solids import (
     PARKS,
     ROADS,
     WATER,
+    _pinches,
     build_solid,
     cell_ok_mask,
     check_solid,
@@ -190,3 +191,32 @@ def test_check_solid_rejects_inverted():
     solid = build_solid(cells, x, y, top_v=np.zeros((H, W)), bot_v=np.ones((H, W)))
     with pytest.raises(RuntimeError, match="volume"):
         check_solid(solid.mesh, "x")
+
+
+def test_resolve_part_pinches_ends_when_a_dropped_cell_could_regrow():
+    # A parks pair boxed in by water and a road loses a cell; that cell is
+    # then the only way to join a second parks pinch. It used to grow back,
+    # recreate the first pinch and loop until the round limit raised
+    # "Could not make the feature parts manifold" (Newport, 2026-12-11).
+    cls = np.full((4, 4), LAND, dtype=np.int8)
+    cls[0, 0] = cls[1, 1] = cls[1, 2] = cls[2, 1] = PARKS
+    cls[0, 1] = WATER
+    cls[1, 0] = cls[2, 2] = ROADS
+    out = resolve_part_pinches(cls)
+    for k in (PARKS, WATER, ROADS):
+        nw_se, ne_sw = _pinches(out == k)
+        assert len(nw_se) == 0 and len(ne_sw) == 0
+    assert (out == ROADS).sum() == 2 and (out == WATER).sum() == 1
+
+
+def test_resolve_part_pinches_never_grows_outside_the_print():
+    # A diagonal water pair whose only land neighbour is outside the area
+    # (not printable) loses a cell rather than growing off the model.
+    cls = np.full((3, 3), LAND, dtype=np.int8)
+    cls[0, 0] = cls[1, 1] = WATER
+    cls[1, 0] = ROADS
+    cell_ok = np.ones((3, 3), dtype=bool)
+    cell_ok[0, 1] = False
+    out = resolve_part_pinches(cls, cell_ok)
+    assert out[0, 1] == LAND
+    assert (out == WATER).sum() == 1

@@ -378,7 +378,7 @@ def assign_cells(cell_ok: np.ndarray, vmasks: dict[str, np.ndarray]) -> np.ndarr
         any_corner = m[:-1, :-1] | m[:-1, 1:] | m[1:, :-1] | m[1:, 1:]
         cls[any_corner & cell_ok] = order[key]
     cls[~cell_ok] = LAND
-    return resolve_part_pinches(cls)
+    return resolve_part_pinches(cls, cell_ok)
 
 
 def build_feature_grid(

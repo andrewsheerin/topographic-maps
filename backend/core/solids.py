@@ -64,33 +64,43 @@ def _pinches(mask: np.ndarray):
     return np.argwhere(nw_se), np.argwhere(ne_sw)
 
 
-def resolve_part_pinches(cell_class: np.ndarray, max_rounds: int = 200) -> np.ndarray:
+def resolve_part_pinches(
+    cell_class: np.ndarray, cell_ok: np.ndarray | None = None
+) -> np.ndarray:
     """Make every feature class pinch-free, highest priority first.
 
     A class's diagonal pair is joined by converting one of the two
-    off-diagonal cells when it belongs to a lower class (the feature grows by
-    one cell, so thin lines stay connected). When both off-diagonal cells are
-    higher-priority features, one cell of the pair is dropped to land instead.
-    Each round only raises or lowers cells of the class being processed, so
-    the loop converges; `max_rounds` guards the invariant."""
+    off-diagonal cells when it belongs to a lower class and is printable
+    (`cell_ok`): the feature grows by one cell, so thin lines stay connected.
+    When neither off-diagonal cell can take it, one cell of the pair is
+    dropped to land instead, and that cell may not rejoin the class: without
+    that rule a dropped cell could be the only way to join another pinch,
+    grow back, and loop forever. Each cell then changes at most twice per
+    class (joins, then is dropped), so the loop ends; the round limit only
+    guards that invariant."""
     cls = cell_class.copy()
+    printable = np.ones(cls.shape, dtype=bool) if cell_ok is None else cell_ok
     for k in sorted(CLASS_KEYS, reverse=True):
-        for _ in range(max_rounds):
+        dropped = np.zeros(cls.shape, dtype=bool)
+        for _ in range(2 * cls.size + 1):
             mask = cls == k
             nw_se, ne_sw = _pinches(mask)
             if len(nw_se) == 0 and len(ne_sw) == 0:
                 break
-            for (i, j), cands, erode in [
-                *(((i, j), [(i, j + 1), (i + 1, j)], (i + 1, j + 1)) for i, j in nw_se),
-                *(((i, j), [(i, j), (i + 1, j + 1)], (i + 1, j)) for i, j in ne_sw),
+            for cands, erode in [
+                *(([(i, j + 1), (i + 1, j)], (i + 1, j + 1)) for i, j in nw_se),
+                *(([(i, j), (i + 1, j + 1)], (i + 1, j)) for i, j in ne_sw),
             ]:
-                lower = [c for c in cands if cls[c] < k]
+                lower = [
+                    c for c in cands if cls[c] < k and printable[c] and not dropped[c]
+                ]
                 if lower:
                     # Prefer the lowest class (land before parks).
                     target = min(lower, key=lambda c: cls[c])
                     cls[target] = k
-                else:
+                elif cls[erode] == k:
                     cls[erode] = LAND
+                    dropped[erode] = True
         else:
             raise RuntimeError(
                 "Could not make the feature parts manifold; this is a bug — "
