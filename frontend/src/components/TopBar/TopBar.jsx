@@ -18,7 +18,7 @@ export default function TopBar({ stage, onStage, hasModel, theme, onTheme }) {
       <div className={styles.brand}>
         <Mark />
         <span className={styles.wordmark}>
-          TOPO<span className={styles.wordmarkAccent}>2</span>STL
+          Topo <span className={styles.wordmarkAccent}>Maps</span>
         </span>
         <span className={styles.tagline}>a place, printed</span>
       </div>

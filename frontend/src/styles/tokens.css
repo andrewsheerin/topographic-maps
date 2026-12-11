@@ -1,4 +1,4 @@
-/* TOPO2STL design tokens. Every colour, size and space in the app is one of
+/* Topo Maps design tokens. Every colour, size and space in the app is one of
    these. Two themes: paper (light) and pine (dark); `data-theme` on <html>
    picks one, otherwise the OS preference does. */
 

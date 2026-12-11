@@ -11,7 +11,7 @@ from api.generate import router as generate_router
 from api.places import router as places_router
 from api.upload import router as upload_router
 
-app = FastAPI(title="TOPO2STL")
+app = FastAPI(title="Topo Maps")
 
 app.include_router(generate_router)
 app.include_router(places_router)

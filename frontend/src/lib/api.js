@@ -54,7 +54,7 @@ export async function exportModel(jobId, body) {
   const m = cd.match(/filename="([^"]+)"/);
   return {
     blob,
-    filename: m ? m[1] : `terrain.${body.format}`,
+    filename: m ? m[1] : `topo-maps.${body.format}`,
     colorsUsed: Number(res.headers.get('X-Colors-Used') || 0),
   };
 }

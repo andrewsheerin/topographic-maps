@@ -8,7 +8,7 @@ const MAGIC = 'TOPO';
 export function parseMeshPayload(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
   const magic = String.fromCharCode(...bytes.subarray(0, 4));
-  if (magic !== MAGIC) throw new Error('Not a TOPO2STL mesh payload.');
+  if (magic !== MAGIC) throw new Error('Not a Topo Maps mesh payload.');
   const headerLen = new DataView(arrayBuffer).getUint32(4, true);
   const headerText = new TextDecoder().decode(bytes.subarray(8, 8 + headerLen));
   const header = JSON.parse(headerText.replace(/\0+$/, ''));

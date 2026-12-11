@@ -246,7 +246,7 @@ OVERPASS_ENDPOINTS = [
 # Identifying User-Agent per OSM usage policy. overpass-api.de rejects the
 # default python-requests agent with HTTP 406 (verified 2026-09-03, F-24).
 # Contact email left out of the public repo (D-6).
-OVERPASS_USER_AGENT = "TOPO2STL/2.0 (personal terrain-print app)"
+OVERPASS_USER_AGENT = "TopoMaps/2.0 (personal terrain-print app)"
 
 # Server-side query timeout and the HTTP read timeout wrapping it, seconds.
 OVERPASS_QUERY_TIMEOUT_S = 90

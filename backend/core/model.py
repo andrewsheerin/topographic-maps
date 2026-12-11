@@ -311,7 +311,7 @@ def export_stl_bytes(model: Model, include: list[str]) -> bytes:
         mesh = parts[0].mesh
     else:
         mesh = trimesh.util.concatenate([p.mesh for p in parts])
-    header = "TOPO2STL | " + " | ".join(model.attribution)
+    header = "Topo Maps | " + " | ".join(model.attribution)
     return write_stl(mesh.vertices, mesh.faces, header)
 
 

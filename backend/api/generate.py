@@ -55,7 +55,7 @@ def job_export(job_id: str, req: ExportRequest):
     try:
         if req.format == "stl":
             data = export_stl_bytes(job.model, req.include)
-            media, filename = "model/stl", "terrain.stl"
+            media, filename = "model/stl", "topo-maps.stl"
         else:
             data = export_3mf_bytes(
                 job.model,
@@ -64,7 +64,7 @@ def job_export(job_id: str, req: ExportRequest):
                 bands=bands,
                 include=req.include,
             )
-            media, filename = "model/3mf", "terrain.3mf"
+            media, filename = "model/3mf", "topo-maps.3mf"
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     n_colors = colors_used(

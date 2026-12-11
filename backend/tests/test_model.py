@@ -232,7 +232,7 @@ def test_building_heights(built):
 def test_stl_export_reloads_watertight_and_to_scale(built):
     _, _, model = built
     data = export_stl_bytes(model, ["terrain", "buildings"])
-    assert data[:80].rstrip(b"\0").startswith(b"TOPO2STL")
+    assert data[:80].rstrip(b"\0").startswith(b"Topo Maps")
     mesh = read_stl(data)
     assert mesh.is_watertight
     ext = mesh.bounds[1] - mesh.bounds[0]

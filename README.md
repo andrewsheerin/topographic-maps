@@ -1,6 +1,6 @@
-# TOPO2STL
+# Topo Maps
 
-**A place, printed.** Pick a town, draw a box on a mountain, or upload a boundary. TOPO2STL
+**A place, printed.** Pick a town, draw a box on a mountain, or upload a boundary. Topo Maps
 pulls the elevation data and the OpenStreetMap features for it and turns them into a
 multicolour 3D print: the terrain, the water, the roads, the parks and the buildings, each its
 own named part for its own filament. You see the model on a print bed in the browser,
@@ -17,7 +17,8 @@ single-colour STL).
   from the public cloud tiles with no API key. The OpenTopography products (SRTM, NASADEM,
   ALOS, COP90) are there too if you have a key.
 - **Layers:** sea, lakes and streams (flattened and recessed, printed flush in the water
-  colour), roads by class with print widths you set, buildings with heights from OSM tags,
+  colour), an ocean rim a few millimetres wide along the coast that stops at land borders,
+  roads by class with print widths you set, buildings with heights from OSM tags,
   parks and woods.
 - **Size:** the longest side in millimetres, exact; or a straight-edged rectangle or square of
   exact dimensions. Vertical exaggeration, base thickness, and an auto detail setting that
