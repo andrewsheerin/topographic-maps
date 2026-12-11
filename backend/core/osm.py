@@ -144,8 +144,11 @@ def build_query(area_wgs84: BaseGeometry, want: OsmRequest) -> str:
         blocks.append(f'way["highway"~"^({hw})$"]{poly};')
     if want.lakes:
         water_re = "|".join(constants.WATER_POLYGON_VALUES)
-        blocks.append(f'way["natural"="water"]["water"~"^({water_re})$"]{poly};')
-        blocks.append(f'relation["natural"="water"]["water"~"^({water_re})$"]{poly};')
+        lu_re = "|".join(constants.RESERVOIR_LANDUSE_VALUES)
+        for kind in ("way", "relation"):
+            blocks.append(f'{kind}["natural"="water"]["water"~"^({water_re})$"]{poly};')
+            blocks.append(f'{kind}["natural"="water"][!"water"]{poly};')
+            blocks.append(f'{kind}["landuse"~"^({lu_re})$"]{poly};')
     if want.streams:
         ww = "|".join(constants.WATERWAY_VALUES)
         name_filter = '["name"]' if want.named_streams_only else ""
@@ -248,6 +251,18 @@ def parse_height_m(tags: dict) -> tuple[float, str]:
     return constants.BUILDING_DEFAULT_HEIGHT_M, "default"
 
 
+def _is_still_water(tags: dict) -> bool:
+    """A lake, pond or reservoir (F-22, F-55): natural=water with an allowed
+    water=* value or none at all, or landuse=reservoir. Rivers, canals and
+    other flowing water=* values stay out: one plane per polygon is wrong
+    for water that runs downhill."""
+    if tags.get("landuse") in constants.RESERVOIR_LANDUSE_VALUES:
+        return True
+    if tags.get("natural") != "water":
+        return False
+    return tags.get("water") in (None, *constants.WATER_POLYGON_VALUES)
+
+
 def _is_green(tags: dict) -> bool:
     return any(
         tags.get(key) in values for key, values in constants.GREEN_SPACE_TAGS.items()
@@ -259,7 +274,6 @@ def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
     layer; the order below decides ties (a `building` tagged `leisure=park`
     is a building)."""
     out = OsmFeatures()
-    water_values = set(constants.WATER_POLYGON_VALUES)
     for el in elements:
         tags = el.get("tags") or {}
         if not tags:
@@ -276,11 +290,7 @@ def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
             if len(pts) >= 2:
                 out.streams.append((ww, LineString(pts)))
             continue
-        if (
-            want.lakes
-            and tags.get("natural") == "water"
-            and tags.get("water") in water_values
-        ):
+        if want.lakes and _is_still_water(tags):
             geom = _area_geometry(el)
             if geom is not None:
                 out.lakes.append(geom)

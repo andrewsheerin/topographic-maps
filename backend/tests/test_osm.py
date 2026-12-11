@@ -98,6 +98,10 @@ def test_build_query_contains_only_requested_layers():
     q2 = build_query(area, OsmRequest(lakes=True, streams=True, parks=True))
     assert '["waterway"~"^(river|stream|brook)$"]["name"]' in q2
     assert 'relation["natural"="water"]' in q2
+    # F-55: untagged water and landuse=reservoir, as ways and relations.
+    assert 'way["natural"="water"][!"water"]' in q2
+    assert 'relation["natural"="water"][!"water"]' in q2
+    assert 'relation["landuse"~"^(reservoir)$"]' in q2
     assert '["leisure"~"^(' in q2
     q3 = build_query(area, OsmRequest(streams=True, named_streams_only=False))
     assert '["name"]' not in q3
@@ -120,7 +124,9 @@ def test_parse_elements_splits_layers_by_tags():
         _way({"highway": "footway"}, [(0, 0), (1, 1)]),  # not requested
         _way({"waterway": "stream", "name": "Brook"}, [(0, 0), (1, 1)]),
         _way({"natural": "water", "water": "lake"}, SQ),
-        _way({"natural": "water"}, SQ),  # untagged water: excluded (F-22 spec)
+        _way({"natural": "water", "name": "Easton Pond"}, SQ),  # untagged (F-55)
+        _way({"landuse": "reservoir"}, SQ),  # older reservoir tagging (F-55)
+        _way({"natural": "water", "water": "river"}, SQ),  # flowing: excluded
         _way({"building": "yes", "height": "12.5"}, SQ),
         _way({"building": "house", "building:levels": "2"}, SQ),
         _way({"building": "no"}, SQ),
@@ -133,7 +139,7 @@ def test_parse_elements_splits_layers_by_tags():
     out = parse_elements(elements, want)
     assert [c for c, _ in out.roads] == ["primary"]
     assert [c for c, _ in out.streams] == ["stream"]
-    assert len(out.lakes) == 1
+    assert len(out.lakes) == 3
     assert len(out.buildings) == 2
     assert [(b.height_m, b.height_source) for b in out.buildings] == [
         (12.5, "height"),

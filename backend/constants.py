@@ -105,6 +105,10 @@ WATER_LEVEL_PERCENTILE = 10
 # OSM tag selections for water features. Source: user spec 2026-09-03
 # (brook added with F-28 W-4; note it is rare in OSM tagging).
 WATER_POLYGON_VALUES = ("lake", "reservoir", "pond")  # natural=water + water=…
+# natural=water with no water=* subtag also counts (F-55, 2026-12-11 brief:
+# Easton Pond, Newport, is tagged that way, as are 21 of Newport's water
+# bodies), and so does the older reservoir tagging, landuse=…
+RESERVOIR_LANDUSE_VALUES = ("reservoir",)
 WATERWAY_VALUES = ("river", "stream", "brook")  # waterway=…
 
 # --- Parks / green space (F-45, PROPOSED D-10) ---------------------------
