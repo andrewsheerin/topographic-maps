@@ -17,6 +17,7 @@ from core import dem as dem_mod
 from core import features as features_mod
 from core import model as model_mod
 from core import osm as osm_mod
+from core import rim as rim_mod
 from core import solids
 from core.geometry import polygon_from_geojson
 from models.schemas import GenerateRequest
@@ -105,6 +106,16 @@ def clip_and_scale(
     return dem, transform, scale_xy
 
 
+def _rim_target_mm(req: GenerateRequest) -> float:
+    """The long side the rim is sized against. With clip dimensions the
+    clip governs the scale, so the larger of the two stands in for it (the
+    rim is then approximate: the clip is cut from inside the footprint)."""
+    s = req.sizing
+    if s.clean_edges and s.clip_width_mm and s.clip_height_mm:
+        return max(s.clip_width_mm, s.clip_height_mm)
+    return s.target_max_mm
+
+
 def _layer(enabled_model) -> dict | None:
     """A layer's request model as a plain dict, or None when it is off."""
     if enabled_model is None or not enabled_model.enabled:
@@ -137,12 +148,23 @@ def generate(req: GenerateRequest, progress=None) -> model_mod.Model:
         parks=bool(parks),
     )
 
+    # The ocean rim widens the footprint, so it is planned before the DEM
+    # is fetched; OSM features stay inside the area.
+    rim = None
+    footprint = polygon
+    if water and water["rim"] and water["rim_mm"] > 0:
+        rim = rim_mod.plan_for_area(polygon, water["rim_mm"], _rim_target_mm(req))
+        if rim.band_utm.is_empty:
+            rim = None  # no coastal edge: an inland area
+        else:
+            footprint = rim.footprint_wgs84(polygon)
+
     # Network first, both at once: the DEM and the OSM features are
     # independent downloads, so the wall time is the slower of the two.
     report("fetch", 0.02, "Downloading elevation and OpenStreetMap features")
     t = time.perf_counter()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        f_dem = pool.submit(dem_mod.fetch_dem, req.dem_dataset, polygon.bounds)
+        f_dem = pool.submit(dem_mod.fetch_dem, req.dem_dataset, footprint.bounds)
         f_osm = pool.submit(osm_mod.fetch_osm, polygon, want)
         dem_bytes = f_dem.result()
         timings["fetch_dem_s"] = round(time.perf_counter() - t, 3)
@@ -153,8 +175,16 @@ def generate(req: GenerateRequest, progress=None) -> model_mod.Model:
     report("raster", 0.3, "Reprojecting and sampling the terrain")
     t = time.perf_counter()
     grid = dem_mod.prepare_grid(
-        polygon, dem_bytes, req.resolution.downsample, req.resolution.upsample
+        polygon,
+        dem_bytes,
+        req.resolution.downsample,
+        req.resolution.upsample,
+        extra_utm=rim.band_utm if rim else None,
     )
+    if rim:
+        grid.dem = rim_mod.apply_rim(
+            grid.dem, grid.transform, grid.poly_utm, rim, water["sea_level_m"]
+        )
     dem, transform, scale_xy = clip_and_scale(
         grid.dem,
         grid.transform,

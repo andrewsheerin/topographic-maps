@@ -2,11 +2,19 @@
 
 A 3MF file is a zip (OPC package) holding one XML model part. This writes it
 directly, vectorized with numpy: trimesh's exporter can't name parts or
-color them, and the format is simple. Each part is its own <object> with a
-name and a default color from one <m:colorgroup> palette (3MF Materials &
-Properties extension); the terrain may additionally carry a color per
-triangle (elevation bands). Bambu Studio offers to load the objects as one
-object with several parts, each mapping to a filament.
+color them, and the format is simple. Each part is its own mesh <object>
+with a name and a default color from one <m:colorgroup> palette (3MF
+Materials & Properties extension); the terrain may additionally carry a
+color per triangle (elevation bands). One assembly object holds the parts
+as <components> and is the only build item, so every slicer loads one
+object with several parts that stay in register.
+
+Part names for Bambu Studio (F-54): Bambu names an object's parts from
+Metadata/model_settings.config, its own project file, and showed the parts
+of files without it unnamed (C-6). So the package also carries that file,
+naming each part and giving it the filament (extruder) of its color. Checked against Bambu Studio's importer (bbs_3mf.cpp, 2026-12-11):
+<object id> there matches the assembly's id, <part id> a component's
+objectid. Other slicers ignore the file.
 
 Coordinates are written in millimetres with 4 decimals (0.1 µm), well below
 what a slicer resolves."""
@@ -26,6 +34,7 @@ CONTENT_TYPES_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+ <Default Extension="config" ContentType="application/xml"/>
 </Types>
 """
 
@@ -116,13 +125,38 @@ def _triangle_block(f: np.ndarray, colors: np.ndarray | None, buf: io.BytesIO) -
         buf.write(_join(b'     <triangle v1="', v1, b'" v2="', v2, b'" v3="', v3, tail))
 
 
+def model_settings_xml(
+    assembly_id: int, name: str, parts: list[tuple[int, str, int]]
+) -> bytes:
+    """Bambu Studio's Metadata/model_settings.config for one assembly:
+    `parts` is (component objectid, part name, extruder 1-based)."""
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<config>",
+        f'  <object id="{assembly_id}">',
+        f'    <metadata key="name" value="{_xml_escape(name)}"/>',
+        f'    <metadata key="extruder" value="{parts[0][2]}"/>',
+    ]
+    for oid, part_name, extruder in parts:
+        lines += [
+            f'    <part id="{oid}" subtype="normal_part">',
+            f'      <metadata key="name" value="{_xml_escape(part_name)}"/>',
+            f'      <metadata key="extruder" value="{extruder}"/>',
+            "    </part>",
+        ]
+    lines += ["  </object>", "</config>", ""]
+    return "\n".join(lines).encode()
+
+
 def write_3mf(
     objects: list[ThreeMFObject],
     palette: list[str],
     metadata: dict[str, str] | None = None,
+    name: str = "Model",
 ) -> bytes:
-    """Write a multi-part colored 3MF and return its bytes. Fails loudly on
-    malformed input rather than emitting a file a slicer will misread."""
+    """Write a multi-part colored 3MF, the parts assembled as one object
+    called `name`, and return its bytes. Fails loudly on malformed input
+    rather than emitting a file a slicer will misread."""
     if not objects:
         raise ValueError("3MF export needs at least one part.")
     if not palette:
@@ -171,16 +205,29 @@ def write_3mf(
         _triangle_block(np.asarray(o.faces), o.face_color_index, buf)
         buf.write(b"    </triangles>\n   </mesh>\n  </object>\n")
 
-    buf.write(b" </resources>\n <build>\n")
+    assembly_id = 2 + len(objects)
+    buf.write(
+        f'  <object id="{assembly_id}" type="model" name="{_xml_escape(name)}">\n'
+        "   <components>\n".encode()
+    )
     for oid in object_ids:
-        buf.write(f'  <item objectid="{oid}"/>\n'.encode())
+        buf.write(f'    <component objectid="{oid}"/>\n'.encode())
+    buf.write(b"   </components>\n  </object>\n")
+    buf.write(b" </resources>\n <build>\n")
+    buf.write(f'  <item objectid="{assembly_id}"/>\n'.encode())
     buf.write(b" </build>\n</model>\n")
+    settings = model_settings_xml(
+        assembly_id,
+        name,
+        [(oid, o.name, int(o.color_index) + 1) for oid, o in zip(object_ids, objects)],
+    )
 
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
         z.writestr("[Content_Types].xml", CONTENT_TYPES_XML)
         z.writestr("_rels/.rels", RELS_XML)
         z.writestr("3D/3dmodel.model", buf.getvalue())
+        z.writestr("Metadata/model_settings.config", settings)
     return out.getvalue()
 
 
@@ -204,6 +251,8 @@ def read_3mf(data: bytes) -> list[ThreeMFPart]:
     ]
     parts = []
     for obj in root.findall(f".//{{{CORE_NS}}}resources/{{{CORE_NS}}}object"):
+        if obj.find(f"{{{CORE_NS}}}mesh") is None:
+            continue  # the assembly: components only
         verts = np.array(
             [
                 [float(v.get("x")), float(v.get("y")), float(v.get("z"))]

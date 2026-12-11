@@ -44,7 +44,8 @@ class StreamWidths(BaseModel):
 
 class WaterLayer(BaseModel):
     """Sea (by elevation, F-33), lakes (each flattened to its own plane,
-    F-22) and streams (V-profile carve, F-28), all one Water part."""
+    F-22), streams (V-profile carve, F-28) and the ocean rim around the
+    coastal edges (F-53), all one Water part."""
 
     enabled: bool = False
     sea: bool = True
@@ -52,6 +53,8 @@ class WaterLayer(BaseModel):
     streams: bool = True
     named_only: bool = True  # F-31: only waterways with a `name` tag
     sea_level_m: float = constants.SEA_LEVEL_MAX_M
+    rim: bool = True
+    rim_mm: float = Field(default=constants.RIM_WIDTH_MM, ge=0)
     recess_mm: float = Field(default=constants.WATER_RECESS_MM, ge=0)
     stream_widths_mm: StreamWidths = StreamWidths()
     stream_depth_mm: float = Field(default=constants.STREAM_DEPTH_MM, ge=0)

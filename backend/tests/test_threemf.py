@@ -2,11 +2,15 @@
 palette verbatim, per-object default colors, optional per-face colors, and
 exact vertex/triangle counts and coordinates (to 0.1 µm)."""
 
+import io
+import zipfile
+from xml.etree import ElementTree
+
 import numpy as np
 import pytest
 import trimesh
 
-from core.threemf import ThreeMFObject, read_3mf, write_3mf
+from core.threemf import CORE_NS, ThreeMFObject, read_3mf, write_3mf
 
 PALETTE = ["#1D4ED8", "#166534", "#78716C"]
 
@@ -61,3 +65,44 @@ def test_rejects_malformed_input():
         )
     with pytest.raises(ValueError, match="at least one part"):
         write_3mf([], PALETTE)
+
+
+def test_parts_are_one_assembled_object_named_for_bambu_studio():
+    # F-54: one build item (an assembly of the parts as components), and
+    # Bambu Studio's model_settings.config naming each part and giving it
+    # the filament of its color. <object id> is the assembly's id, <part id>
+    # a component's objectid (bbs_3mf.cpp, checked 2026-12-11).
+    a, b = _boxes()
+    objects = [
+        ThreeMFObject("Terrain", a.vertices, a.faces, 1),
+        ThreeMFObject("Water & Co", b.vertices, b.faces, 0),
+    ]
+    data = write_3mf(objects, PALETTE, name="Topo Maps model")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        model = ElementTree.fromstring(z.read("3D/3dmodel.model"))
+        config = ElementTree.fromstring(z.read("Metadata/model_settings.config"))
+        types = z.read("[Content_Types].xml").decode()
+    ns = {"c": CORE_NS}
+    items = model.findall("c:build/c:item", ns)
+    assert len(items) == 1
+    assembly = model.find(f"c:resources/c:object[@id='{items[0].get('objectid')}']", ns)
+    assert assembly.get("name") == "Topo Maps model"
+    component_ids = [c.get("objectid") for c in assembly.findall(".//c:component", ns)]
+    assert component_ids == ["2", "3"]
+
+    obj = config.find("object")
+    assert obj.get("id") == assembly.get("id")
+    assert obj.find("metadata[@key='name']").get("value") == "Topo Maps model"
+    parts = obj.findall("part")
+    assert [p.get("id") for p in parts] == component_ids
+    assert [p.find("metadata[@key='name']").get("value") for p in parts] == [
+        "Terrain",
+        "Water & Co",
+    ]
+    assert [p.find("metadata[@key='extruder']").get("value") for p in parts] == [
+        "2",
+        "1",
+    ]
+    assert 'Extension="config"' in types
+    # The parts still read back as meshes; the assembly is skipped.
+    assert [p.name for p in read_3mf(data)] == ["Terrain", "Water & Co"]

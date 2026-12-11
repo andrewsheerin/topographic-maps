@@ -54,6 +54,9 @@ export const DEFAULT_SETTINGS = {
       streams: true,
       namedOnly: true,
       seaLevel: '0.5',
+      // Ocean rim around the coastal edges, print mm (constants.RIM_WIDTH_MM, F-53).
+      rim: true,
+      rimWidth: '2',
       recess: '0.6',
       river: '1.6',
       stream: '1.0',
@@ -151,6 +154,8 @@ export function buildGenerateRequest(area, s) {
         streams: w.streams,
         named_only: w.namedOnly,
         sea_level_m: num(w.seaLevel),
+        rim: w.rim,
+        rim_mm: Math.max(0, num(w.rimWidth)),
         recess_mm: num(w.recess),
         stream_widths_mm: { river: num(w.river), stream: num(w.stream), brook: num(w.brook) },
         stream_depth_mm: num(w.streamDepth),

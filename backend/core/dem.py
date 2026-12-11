@@ -164,11 +164,21 @@ def fetch_dem(dataset: str, bounds_wgs84: tuple[float, float, float, float]) -> 
     return cached("dem", key, lambda: _request_dem(dataset, *box), ttl_s=None)
 
 
+def inside_area(geom: BaseGeometry, shape, transform: Affine) -> np.ndarray:
+    """Vertices (pixel centres) inside `geom`, a UTM polygon. The one
+    rasterization the grid mask and the ocean rim share, so they agree
+    vertex for vertex. Empty geometry: nothing inside."""
+    if geom.is_empty:
+        return np.zeros(shape, dtype=bool)
+    return geometry_mask([geom], out_shape=shape, transform=transform, invert=True)
+
+
 def prepare_grid(
     polygon_wgs84: BaseGeometry,
     dem_bytes: bytes,
     downsample: int = 1,
     upsample: int = 1,
+    extra_utm: BaseGeometry | None = None,
 ) -> Grid:
     """Downloaded GeoTIFF -> working grid in the area's UTM zone.
 
@@ -176,7 +186,9 @@ def prepare_grid(
     size times `downsample` / `upsample`. Coarsening averages source cells
     (nodata excluded, as NaN); refining is bilinear, which invents no terrain
     information and only buys placement resolution for features (F-28 W-1).
-    Cells outside the area polygon are NaN."""
+    Cells outside the area polygon are NaN, except inside `extra_utm` (the
+    ocean rim's band, in the area's UTM CRS), which keeps its elevations
+    for core.rim to decide."""
     lon, lat = polygon_wgs84.centroid.coords[0]
     epsg = utm_epsg_from_lon_lat(lon, lat)
     dst_crs = CRS.from_epsg(epsg)
@@ -189,6 +201,9 @@ def prepare_grid(
         poly_src = (
             gpd.GeoSeries([polygon_wgs84], crs="EPSG:4326").to_crs(src_crs).iloc[0]
         )
+        if extra_utm is not None and not extra_utm.is_empty:
+            extra_src = gpd.GeoSeries([extra_utm], crs=epsg).to_crs(src_crs).iloc[0]
+            poly_src = poly_src.union(extra_src)
         window = (
             rasterio.windows.from_bounds(*poly_src.bounds, transform=src.transform)
             .round_offsets()
@@ -244,10 +259,8 @@ def prepare_grid(
     # buffer(0) adds no margin (F-18) — it only normalizes any invalidity
     # introduced by reprojection.
     poly_utm = poly_utm.buffer(0.0)
-    inside = geometry_mask(
-        [poly_utm], out_shape=dst.shape, transform=transform, invert=True
-    )
-    dst[~inside] = np.nan
+    keep = poly_utm if extra_utm is None else poly_utm.union(extra_utm)
+    dst[~inside_area(keep, dst.shape, transform)] = np.nan
 
     if not np.isfinite(dst).any():
         raise RuntimeError(

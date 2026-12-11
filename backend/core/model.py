@@ -362,12 +362,12 @@ def export_3mf_bytes(
             )
         )
     metadata = {
-        "Title": "TOPO2STL terrain model",
-        "Application": "TOPO2STL",
+        "Title": "Topo Maps terrain model",
+        "Application": "Topo Maps",
         "Description": "; ".join(model.attribution),
         "CreationDate": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     }
-    return write_3mf(objects, palette, metadata)
+    return write_3mf(objects, palette, metadata, name="Topo Maps model")
 
 
 def colors_used(

@@ -21,6 +21,7 @@ from shapely.geometry.base import BaseGeometry
 import constants
 from core.dem import Grid
 from core.osm import Building, OsmFeatures
+from core.rim import rim_vertices
 from core.solids import (
     LAND,
     PARKS,
@@ -408,7 +409,9 @@ def build_feature_grid(
             scale_xy,
             z_scale,
         )
-        protect = np.zeros((H, W), dtype=bool)
+        # The ocean rim (F-53) is already flat at sea level; it is water
+        # whether or not the sea inside the area is.
+        protect = rim_vertices(dem, grid.poly_utm, grid.transform)
         if water.get("sea"):
             z_flat, sea = flatten_sea(z_flat, water.get("sea_level_m"))
             protect |= sea

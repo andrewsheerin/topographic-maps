@@ -4,7 +4,7 @@ import Switch from '../ui/Switch.jsx';
 import { ROAD_CLASSES } from '../../lib/settings.js';
 import styles from './LayersSection.module.css';
 
-function Num({ id, value, onChange, step = 'any', min = '0' }) {
+function Num({ id, value, onChange, step = 'any', min = '0', disabled = false }) {
   return (
     <input
       id={id}
@@ -12,6 +12,7 @@ function Num({ id, value, onChange, step = 'any', min = '0' }) {
       step={step}
       min={min}
       value={value}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
     />
   );
@@ -35,7 +36,7 @@ export default function LayersSection({ layers, onLayer, onRoadClass, widthFloor
         <Switch
           id="layer-water"
           label="Water"
-          hint="Sea, lakes and streams — one part, recessed and filled flush"
+          hint="Sea, lakes, streams and an ocean rim — one part, recessed and filled flush"
           checked={water.enabled}
           onChange={(v) => onLayer('water', 'enabled', v)}
         />
@@ -46,10 +47,14 @@ export default function LayersSection({ layers, onLayer, onRoadClass, widthFloor
               <label><input type="checkbox" checked={water.lakes} onChange={(e) => onLayer('water', 'lakes', e.target.checked)} /> Lakes</label>
               <label><input type="checkbox" checked={water.streams} onChange={(e) => onLayer('water', 'streams', e.target.checked)} /> Streams</label>
               <label><input type="checkbox" checked={water.namedOnly} disabled={!water.streams} onChange={(e) => onLayer('water', 'namedOnly', e.target.checked)} /> Named only</label>
+              <label><input type="checkbox" checked={water.rim} onChange={(e) => onLayer('water', 'rim', e.target.checked)} /> Ocean rim</label>
             </div>
             <div className={styles.grid}>
               <Field label="Sea level" htmlFor="seaLevel" unit="m" inline>
                 <Num id="seaLevel" value={water.seaLevel} onChange={(v) => onLayer('water', 'seaLevel', v)} min="-100" />
+              </Field>
+              <Field label="Ocean rim" htmlFor="rimWidth" unit="mm" inline>
+                <Num id="rimWidth" value={water.rimWidth} disabled={!water.rim} onChange={(v) => onLayer('water', 'rimWidth', v)} />
               </Field>
               <Field label="Recess" htmlFor="waterRecess" unit="mm" inline>
                 <Num id="waterRecess" value={water.recess} onChange={(v) => onLayer('water', 'recess', v)} />

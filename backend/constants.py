@@ -78,6 +78,25 @@ EXTRUSION_LINE_WIDTH_MM = 0.42
 # 2026-09-04.
 SEA_LEVEL_MAX_M = 0.5
 
+# Ocean rim (F-53): a band of sea this wide, print mm, around the area's
+# coastal edges, flat at sea level and part of the Water part. Starting
+# value from the 2026-12-11 brief (Newport ornaments); a print-design
+# choice, editable in the UI.
+RIM_WIDTH_MM = 2.0
+# Smoothing of the rim's outer edge, as a multiple of the rim width: the
+# area is grown by (1 + this) x width, then shrunk back by this x width
+# (a morphological closing), so the edge doesn't trace every pier and cove.
+# A print-design choice, not science.
+RIM_SMOOTHING = 1.0
+# Rounds of the rim-width / print-scale fixed point (core.rim.plan_rim);
+# it converges to 0.1 % in two or three. Numerical, not science.
+RIM_PLAN_ROUNDS = 6
+# A Census subdivision whose symmetric difference with the area is below
+# this fraction of the area's size is the area itself (a picked town), not
+# a neighbour. Loose on purpose: a boundary saved with rounded coordinates
+# must still match. Numerical, not science.
+RIM_SAME_AREA_TOLERANCE = 0.01
+
 # Percentile of the in-polygon DEM samples used as a lake's plane elevation.
 # COP30 is radar-derived and noisy/void over open water; a low percentile
 # rejects shoreline and noise highs. Source: user spec 2026-09-03.
