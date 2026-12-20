@@ -31,8 +31,8 @@ function capeSettings() {
       ...s.layers,
       water: { ...s.layers.water, ocean: 'fill', rim: false },
       parks: { enabled: true, woods: true, recess: '0.4' },
-      // One typed, one off, two on Auto (F-73).
-      cleanup: { minPatch: '4', minPond: 'auto', minStrip: '0', fillGap: 'auto' },
+      // One typed, one off, two on Auto (F-73); named features not kept (F-76).
+      cleanup: { minPatch: '4', minPond: 'auto', minStrip: '0', fillGap: 'auto', keepNamed: false },
     },
   };
 }
@@ -82,6 +82,7 @@ test('a file from before the woods and small-feature controls loads with woods o
     minPond: 'auto',
     minStrip: 'auto',
     fillGap: 'auto',
+    keepNamed: true,
   });
 });
 

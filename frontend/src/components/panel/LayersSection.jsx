@@ -275,6 +275,11 @@ export default function LayersSection({ layers, isRect, cleanupAuto, onLayer, on
                 </div>
               );
             })}
+            <div className={styles.checks}>
+              <label title="A park or pond with a name in OpenStreetMap stays whenever it is at least three extrusion lines square (1.59 mm²), even under the minimums above">
+                <input type="checkbox" checked={cleanup.keepNamed !== false} onChange={(e) => onLayer('cleanup', 'keepNamed', e.target.checked)} /> Keep named features
+              </label>
+            </div>
           </div>
         </div>
       )}

@@ -109,12 +109,13 @@ test('a typed threshold wins over Auto and 0 turns a filter off', () => {
     min_pond_mm2: auto.minPond,
     min_strip_mm: auto.minStrip,
     fill_gap_mm: auto.fillGap,
+    keep_named: true,
   });
   const typed = {
     ...DEFAULT_SETTINGS,
     layers: {
       ...DEFAULT_SETTINGS.layers,
-      cleanup: { minPatch: '4', minPond: 'auto', minStrip: '0', fillGap: '-1' },
+      cleanup: { minPatch: '4', minPond: 'auto', minStrip: '0', fillGap: '-1', keepNamed: false },
     },
   };
   const c = buildGenerateRequest(AREA, typed).layers.cleanup;
@@ -122,6 +123,7 @@ test('a typed threshold wins over Auto and 0 turns a filter off', () => {
   assert.equal(c.min_pond_mm2, auto.minPond);
   assert.equal(c.min_strip_mm, 0);
   assert.equal(c.fill_gap_mm, 0); // never negative
+  assert.equal(c.keep_named, false);
 });
 
 const MODEL = {

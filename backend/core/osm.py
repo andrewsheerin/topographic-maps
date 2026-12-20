@@ -41,6 +41,12 @@ class OsmFeatures:
     streams: list[tuple[str, LineString]] = field(default_factory=list)
     buildings: list[Building] = field(default_factory=list)
     parks: list[BaseGeometry] = field(default_factory=list)
+    # The `name` tag of each lake and park, in the same order (None when
+    # untagged): named features survive the small-feature cleanup at the
+    # printability floor (F-76). Callers may leave these shorter than the
+    # geometry lists; the rest count as unnamed.
+    lake_names: list[str | None] = field(default_factory=list)
+    park_names: list[str | None] = field(default_factory=list)
 
 
 @dataclass
@@ -334,6 +340,7 @@ def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
             geom = _area_geometry(el)
             if geom is not None:
                 out.lakes.append(geom)
+                out.lake_names.append(tags.get("name") or None)
             continue
         if want.buildings and tags.get("building") and tags.get("building") != "no":
             geom = _area_geometry(el)
@@ -345,4 +352,5 @@ def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
             geom = _area_geometry(el)
             if geom is not None:
                 out.parks.append(geom)
+                out.park_names.append(tags.get("name") or None)
     return out

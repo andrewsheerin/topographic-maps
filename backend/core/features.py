@@ -93,12 +93,16 @@ class CleanupCells:
     pond_cells: float = 0.0
     strip_k: int = 0
     gap_k: int = 0
+    # Named features stay at or above this (F-76); 0 = no exception.
+    floor_cells: float = 0.0
 
 
 def cleanup_in_cells(
     cleanup: dict | None, px_m: float, scale_xy: float
 ) -> CleanupCells:
-    """The request's cleanup values (print mm, 0 = off) in cells of this grid."""
+    """The request's cleanup values (print mm, 0 = off) in cells of this grid.
+    The floor for named features is the printability floor itself: three
+    extrusion lines square, never under a 2 x 2 block of cells."""
     if not cleanup:
         return CleanupCells()
     cell_mm = px_m * scale_xy * METERS_TO_MM
@@ -110,12 +114,24 @@ def cleanup_in_cells(
         mm = finite_nonneg(mm, cap=constants.CARVE_WIDTH_CAP_MM)
         return math.ceil(mm / cell_mm - 1e-9) if mm > 0 else 0
 
+    floor = 0.0
+    if cleanup.get("keep_named", True):
+        floor = max(
+            constants.CLEANUP_AREA_FLOOR_MM2 / cell_mm**2, constants.CLEANUP_MIN_CELLS
+        )
     return CleanupCells(
         patch_cells=area_cells(cleanup.get("min_patch_mm2")),
         pond_cells=area_cells(cleanup.get("min_pond_mm2")),
         strip_k=width_cells(cleanup.get("min_strip_mm")),
         gap_k=width_cells(cleanup.get("fill_gap_mm")),
+        floor_cells=floor,
     )
+
+
+def named_flags(geoms: list, names: list) -> list[bool]:
+    """Which of `geoms` carry a name: `names` runs parallel to the geometry
+    list and may be shorter (the rest are unnamed)."""
+    return [bool(names[i]) if i < len(names) else False for i in range(len(geoms))]
 
 
 # --- Reprojection helpers -----------------------------------------------------
@@ -204,14 +220,17 @@ def flatten_lakes(
     min_cells: float = 0.0,
     strip_k: int = 0,
     cell_ok: np.ndarray | None = None,
+    floor_cells: float = 0.0,
+    named: list[bool] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """Each lake polygon becomes its own plane at the WATER_LEVEL_PERCENTILE
     of the DEM inside it (F-22): COP30 is noisy over open water, and lakes at
     different elevations must not share a level. Then the cleanup (F-73) on
     the cells the lakes would print: pieces under `min_cells`, and pieces
     narrower than `strip_k` cells that are also under `min_cells`, go back
-    to the terrain. Returns (z_flat, lake_mask, counts) with the number of
-    water bodies kept and dropped."""
+    to the terrain; a piece a named lake (`named`, parallel to `lake_polys`)
+    touches stays at or above `floor_cells` (F-76). Returns (z_flat,
+    lake_mask, counts) with the number of water bodies kept and dropped."""
     out = dem.copy()
     lake_id = np.full(dem.shape, -1, dtype=np.int32)
     for i, geom in enumerate(lake_polys):
@@ -229,7 +248,11 @@ def flatten_lakes(
         cells = cells_touching(lake_mask)
         if cell_ok is not None:
             cells &= cell_ok
-        cells, _ = clean_mask(cells, min_cells, strip_k, 0)
+        named_cells = None
+        if named and any(named):
+            ids = [i for i, flag in enumerate(named) if flag]
+            named_cells = cells_touching(np.isin(lake_id, ids))
+        cells, _ = clean_mask(cells, min_cells, strip_k, 0, floor_cells, named_cells)
         keep = lake_mask & vertices_inside(cells)
         dropped = lake_mask & ~keep
         out[dropped] = dem[dropped]
@@ -480,6 +503,7 @@ def build_feature_grid(
             protect |= sea
         if water.get("lakes"):
             lakes_utm = areas_to_utm(osm.lakes, grid.epsg, grid.poly_utm)
+            lake_named = named_flags(osm.lakes, osm.lake_names)
             z_flat, lake_mask, lake_counts = flatten_lakes(
                 z_flat,
                 grid.transform,
@@ -487,6 +511,8 @@ def build_feature_grid(
                 cc.pond_cells,
                 cc.strip_k,
                 cell_ok,
+                cc.floor_cells,
+                [lake_named[i] for i in lakes_utm.index],
             )
             protect |= lake_mask
             counts["lakes"] = int(len(lakes_utm))
@@ -528,9 +554,22 @@ def build_feature_grid(
         )
         # The cleanup works on the cells that would print (F-73); the carve
         # then covers the vertices inside the kept cells, which the
-        # any-corner rule turns back into exactly those cells.
+        # any-corner rule turns back into exactly those cells. A piece any
+        # named park touches stays at the printability floor (F-76).
+        named_cells = None
+        park_named = named_flags(osm.parks, osm.park_names)
+        named_utm = [g for i, g in zip(parks_utm.index, parks_utm) if park_named[i]]
+        if named_utm and cc.floor_cells > 0:
+            named_cells = cells_touching(
+                _vertex_mask(named_utm, (H, W), grid.transform, all_touched=False)
+            )
         park_cells, park_counts = clean_mask(
-            cells_touching(inside) & cell_ok, cc.patch_cells, cc.strip_k, cc.gap_k
+            cells_touching(inside) & cell_ok,
+            cc.patch_cells,
+            cc.strip_k,
+            cc.gap_k,
+            cc.floor_cells,
+            named_cells,
         )
         park_mask = vertices_inside(park_cells) & np.isfinite(z_flat) & ~water_mask
         recess_m = mm_to_m(

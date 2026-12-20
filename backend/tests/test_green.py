@@ -167,6 +167,40 @@ def test_a_thin_piece_goes_only_when_it_is_also_small():
     assert np.array_equal(out, m)
 
 
+def test_named_pieces_stay_at_the_floor_only():
+    # F-76: a piece a named feature touches is kept at or above the floor
+    # even under the minimum; unnamed, the same piece goes; under the
+    # floor, a name doesn't help.
+    m = np.zeros((20, 20), dtype=bool)
+    m[2:5, 2:5] = True  # 9 cells
+    m[10:12, 10:12] = True  # 4 cells
+    named = np.zeros_like(m)
+    named[3, 3] = True
+    named[10, 10] = True
+    out, counts = clean_mask(
+        m, min_cells=20, strip_k=0, gap_k=0, floor_cells=6, named=named
+    )
+    assert out[2:5, 2:5].all() and not out[10:12, 10:12].any()
+    assert counts == {"pieces": 2, "pieces_kept": 1}
+    out, _ = clean_mask(m, min_cells=20, strip_k=0, gap_k=0, floor_cells=6, named=None)
+    assert not out.any()
+    out, _ = clean_mask(m, min_cells=20, strip_k=0, gap_k=0, floor_cells=0, named=named)
+    assert not out.any()  # no floor, no exception
+    # A named shape still goes through the thin rule as before.
+    s = np.zeros((20, 20), dtype=bool)
+    s[5, 2:10] = True  # 8 cells, one cell wide
+    named_s = np.zeros_like(s)
+    named_s[5, 4] = True
+    out, _ = clean_mask(
+        s, min_cells=20, strip_k=2, gap_k=0, floor_cells=6, named=named_s
+    )
+    assert not out.any()
+    out, _ = clean_mask(
+        s, min_cells=20, strip_k=0, gap_k=0, floor_cells=6, named=named_s
+    )
+    assert out[5, 2:10].all()
+
+
 def test_gap_fill_joins_patches_before_the_area_test():
     m = np.zeros((10, 20), dtype=bool)
     m[2:6, 2:6] = True
@@ -188,13 +222,23 @@ def test_thresholds_convert_to_whole_cells():
     assert cc.pond_cells == pytest.approx(2.01 / 0.345**2)
     assert cc.strip_k == 2  # one cell (0.345 mm) is narrower than 0.5 mm, two are not
     assert cc.gap_k == 3  # gaps of one or two cells (up to 0.69 mm) fill, three don't
+    # Named features stay at the printability floor: 1.59 mm2 here is 13.3 cells.
+    assert cc.floor_cells == pytest.approx(constants.CLEANUP_AREA_FLOOR_MM2 / 0.345**2)
+    assert (
+        cleanup_in_cells(
+            dict(keep_named=False), 110.0, 0.345 / 110.0 / 1000.0
+        ).floor_cells
+        == 0
+    )
+    # On a coarse grid the floor is a 2 x 2 block of cells.
+    assert cleanup_in_cells(dict(keep_named=True), 10.0, 1e-4).floor_cells == 4
     # An exact multiple stays: 0.5 mm on 0.25 mm cells is two cells, not three.
     assert (
         cleanup_in_cells(dict(min_strip_mm=0.5), 10.0, 0.25 / 10.0 / 1000.0).strip_k
         == 2
     )
     assert cleanup_in_cells(
-        dict(min_patch_mm2=0, min_strip_mm=0), 10.0, 1e-4
+        dict(min_patch_mm2=0, min_strip_mm=0, keep_named=False), 10.0, 1e-4
     ) == cleanup_in_cells(None, 10.0, 1e-4)
 
 
@@ -217,7 +261,7 @@ def _pix_box(c0, r0, c1, r1):
     )
 
 
-def _run(cleanup):
+def _run(cleanup, named=False):
     dem = np.full((N, N), 50.0, dtype=np.float32)
     dem[:, :5] = 0.0  # the bay, at sea level
     dem[20, 5:15] = 0.0  # a tidal creek one vertex wide
@@ -233,6 +277,9 @@ def _run(cleanup):
             _pix_box(18, 2, 24, 8),
             _pix_box(30, 35, 31, 36),
         ],
+        # With `named`, the one-vertex pond and park carry names (F-76).
+        lake_names=[None, "Little Pond"] if named else [],
+        park_names=[None, None, "Pocket Park"] if named else [],
     )
     water = dict(sea=True, lakes=True, streams=False, sea_level_m=0.5, recess_mm=0.6)
     return build_feature_grid(
@@ -271,6 +318,22 @@ def test_small_patches_and_ponds_go_back_to_terrain_and_the_sea_stays():
     # The one-vertex park (4 cells) is terrain again, uncarved.
     assert np.all(cls[34:36, 29:31] == LAND) and z_carved[35, 30] == 50.0
     assert fg.counts["green_patches"] == 3 and fg.counts["green_patches_kept"] == 1
+
+
+def test_named_pond_and_park_stay_at_the_floor():
+    # The same one-vertex pond and park (4 cells, under the 6 mm2 minimums)
+    # stay when named: 4 cells is the floor on a grid of 1 mm cells.
+    strict = dict(min_patch_mm2=6, min_pond_mm2=6, min_strip_mm=0, fill_gap_mm=1.5)
+    fg = _run(strict, named=True)
+    assert np.all(fg.cell_class[29:31, 29:31] == WATER)
+    assert np.all(fg.cell_class[34:36, 29:31] == PARKS)
+    assert fg.z_carved[30, 30] == pytest.approx(44.0)
+    assert fg.z_carved[35, 30] == pytest.approx(46.0)
+    assert fg.counts["ponds_dropped"] == 0 and fg.counts["green_patches_kept"] == 2
+    # Keep named features off: back to the strict rule.
+    fg = _run(dict(strict, keep_named=False), named=True)
+    assert np.all(fg.cell_class[29:31, 29:31] == LAND)
+    assert np.all(fg.cell_class[34:36, 29:31] == LAND)
 
 
 def test_zero_turns_each_filter_off():

@@ -88,14 +88,17 @@ class Cleanup(BaseModel):
     print mm: green patches under `min_patch_mm2` and inland water bodies
     under `min_pond_mm2`; a piece narrower than `min_strip_mm` when it is
     also under its area minimum; gaps under `fill_gap_mm` between green
-    patches are filled. 0 turns a filter off. The UI sends its Auto values,
-    computed from the print size (settings.js); these defaults are the
-    printability floors."""
+    patches are filled. 0 turns a filter off. With `keep_named`, a piece a
+    named OSM feature touches stays at or above the printability floor
+    (three extrusion lines square, a 2 x 2 block of cells) whatever the
+    minimums say (F-76). The UI sends its Auto values, computed from the
+    print size (settings.js); these defaults are the printability floors."""
 
     min_patch_mm2: float = Field(default=constants.CLEANUP_AREA_FLOOR_MM2, ge=0)
     min_pond_mm2: float = Field(default=constants.CLEANUP_AREA_FLOOR_MM2, ge=0)
     min_strip_mm: float = Field(default=constants.CLEANUP_STRIP_MM, ge=0)
     fill_gap_mm: float = Field(default=constants.CLEANUP_GAP_MM, ge=0)
+    keep_named: bool = True
 
 
 class Layers(BaseModel):

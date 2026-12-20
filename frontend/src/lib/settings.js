@@ -118,7 +118,9 @@ export const DEFAULT_SETTINGS = {
     parks: { enabled: false, woods: false, recess: '0.4' },
     // Small features that don't print well go back to terrain (F-73): each
     // is 'auto' (the rule in autoCleanup) or a typed value; 0 turns it off.
-    cleanup: { minPatch: 'auto', minPond: 'auto', minStrip: 'auto', fillGap: 'auto' },
+    // keepNamed: a named park or pond stays at the printability floor
+    // whatever the minimums say (F-76).
+    cleanup: { minPatch: 'auto', minPond: 'auto', minStrip: 'auto', fillGap: 'auto', keepNamed: true },
   },
 };
 
@@ -279,6 +281,7 @@ export function buildGenerateRequest(area, s) {
         min_pond_mm2: threshold('minPond'),
         min_strip_mm: threshold('minStrip'),
         fill_gap_mm: threshold('fillGap'),
+        keep_named: c.keepNamed !== false,
       },
     },
   };

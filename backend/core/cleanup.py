@@ -11,7 +11,10 @@ in this order, each off when its threshold is 0:
          river corridor stays while a ragged edge or a short sliver goes;
   gaps   gaps narrower than the gap width between pieces are filled (a
          k x k closing; it erases nothing);
-  small  8-connected pieces under the area minimum are dropped.
+  small  8-connected pieces under the area minimum are dropped, except a
+         piece that a named OSM feature touches, which stays at or above
+         the printability floor (F-76: Touro Park prints on a Newport
+         rectangle even though a lawn of its size would not).
 Widths are whole cells, k = ceil(width_mm / cell_mm): a strip of k - 1
 cells is narrower than the width and goes, one of k cells is at least the
 width and stays. The square element is anchored on a cell corner, not a
@@ -96,23 +99,42 @@ def pieces(mask: np.ndarray) -> list[tuple[dict, float]]:
     ]
 
 
-def small_pieces(mask: np.ndarray, min_cells: float) -> np.ndarray:
-    """The cells of the pieces of `mask` with fewer than `min_cells` cells."""
-    small = [geom for geom, n in pieces(mask) if n < min_cells]
-    if not small:
+def small_pieces(
+    mask: np.ndarray,
+    min_cells: float,
+    floor_cells: float = 0.0,
+    named: np.ndarray | None = None,
+) -> np.ndarray:
+    """The cells of the pieces of `mask` with fewer than `min_cells` cells.
+    A piece with a cell in `named` is small only under `floor_cells`."""
+    found = pieces(mask)
+    if not found:
         return np.zeros_like(mask)
-    return (
-        rfeatures.rasterize(
-            [(g, 1) for g in small], out_shape=mask.shape, fill=0, dtype=np.uint8
-        )
-        == 1
+    labels = rfeatures.rasterize(
+        [(geom, i + 1) for i, (geom, _) in enumerate(found)],
+        out_shape=mask.shape,
+        fill=0,
+        dtype=np.int32,
     )
+    n = np.array([count for _, count in found])
+    small = n < min_cells
+    if floor_cells > 0 and named is not None and named.any():
+        has_name = np.bincount(labels[named & mask], minlength=len(found) + 1)[1:] > 0
+        small &= ~(has_name & (n >= floor_cells))
+    return np.isin(labels, np.nonzero(small)[0] + 1)
 
 
 def clean_mask(
-    mask: np.ndarray, min_cells: float, strip_k: int, gap_k: int
+    mask: np.ndarray,
+    min_cells: float,
+    strip_k: int,
+    gap_k: int,
+    floor_cells: float = 0.0,
+    named: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict]:
-    """The three steps above on one cell mask. Returns the cleaned mask and
+    """The three steps above on one cell mask. `named` marks the cells a
+    named feature covers; a piece touching one is kept at or above
+    `floor_cells` (F-76). Returns the cleaned mask and
     `{"pieces": before, "pieces_kept": after}`."""
     out = mask.copy()
     stats = {"pieces": len(pieces(out))}
@@ -122,6 +144,6 @@ def clean_mask(
     if gap_k > 1:
         out = close_square(out, gap_k)
     if min_cells > 0:
-        out &= ~small_pieces(out, min_cells)
+        out &= ~small_pieces(out, min_cells, floor_cells, named)
     stats["pieces_kept"] = len(pieces(out))
     return out, stats
