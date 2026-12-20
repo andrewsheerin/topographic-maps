@@ -10,11 +10,11 @@ import ColorsSection from './components/panel/ColorsSection.jsx';
 import ExportSection from './components/panel/ExportSection.jsx';
 import Button from './components/ui/Button.jsx';
 import * as api from './lib/api.js';
-import { squareAroundPoint } from './lib/geometry.js';
+import { isLatLonRectangle, squareAroundPoint } from './lib/geometry.js';
 import { parseMeshPayload } from './lib/meshPayload.js';
 import {
   BAND_PALETTES,
-  DEFAULT_PART_COLORS,
+  DEFAULT_COLORS,
   PART_KEYS,
   bandsComplete,
   colorsUsed,
@@ -27,60 +27,24 @@ import {
   autoResolution,
   buildGenerateRequest,
   resolutionReadout,
+  withRoadPreset,
 } from './lib/settings.js';
+import { parseSettingsFile, settingsFile, settingsFileName } from './lib/settingsFile.js';
 import styles from './App.module.css';
 
-const THEME_KEY = 'topo2stl-theme';
-
-function useTheme() {
-  const [theme, setTheme] = useState(() => {
-    try {
-      return localStorage.getItem(THEME_KEY) || 'system';
-    } catch {
-      return 'system';
-    }
-  });
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'system') root.removeAttribute('data-theme');
-    else root.setAttribute('data-theme', theme);
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      /* private mode: fine */
-    }
-  }, [theme]);
-  // The viewer and the map read token colours; re-render them when the OS
-  // preference flips under "Auto".
-  const [osDark, setOsDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
-  useEffect(() => {
-    const mq = matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e) => setOsDark(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  const effective = theme === 'system' ? (osDark ? 'dark' : 'light') : theme;
-  return [theme, setTheme, effective];
-}
-
 export default function App() {
-  const [theme, setTheme, effectiveTheme] = useTheme();
   const [stage, setStage] = useState('map');
   const [area, setArea] = useState(null);
   const [areaSource, setAreaSource] = useState(null);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [colors, setColors] = useState({
-    mode: 'feature',
-    parts: DEFAULT_PART_COLORS,
-    bands: [],
-    visible: {},
-  });
+  const [colors, setColors] = useState(DEFAULT_COLORS);
   const [bed, setBed] = useState(256);
-  const [job, setJob] = useState(null); // { id, status, step, progress, detail, error, model }
+  const [job, setJob] = useState(null); // { id, status, step, progress, detail, error, model, area }
   const [mesh, setMesh] = useState(null);
   const [notice, setNotice] = useState(null); // { tone: 'info'|'error'|'ok', text }
   const [exportStatus, setExportStatus] = useState('');
   const pollRef = useRef(null);
+  const fileRef = useRef(null);
 
   /* ---------------- settings updaters ---------------- */
 
@@ -115,6 +79,7 @@ export default function App() {
       })),
     [],
   );
+  const onRoadPreset = useCallback((preset) => setSettings((s) => withRoadPreset(s, preset)), []);
   const onColors = useCallback((patch) => setColors((c) => ({ ...c, ...patch })), []);
 
   // Auto detail keeps the (visible) fields in sync with the computation.
@@ -133,6 +98,7 @@ export default function App() {
 
   const readout = useMemo(() => resolutionReadout(area, settings), [area, settings]);
   const widthFloorMm = readout ? Math.max(readout.cellMm, EXTRUSION_LINE_WIDTH_MM) : null;
+  const isRect = useMemo(() => !!area && isLatLonRectangle(area), [area]);
 
   /* ---------------- area ---------------- */
 
@@ -196,6 +162,34 @@ export default function App() {
     [setAreaFrom],
   );
 
+  /* ---------------- settings file ---------------- */
+
+  const onSaveSettings = useCallback(() => {
+    const data = settingsFile({ area, areaSource, settings, colors });
+    const name = settingsFileName(areaSource);
+    api.downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name);
+    setNotice({ tone: 'ok', text: `Saved ${name}: the area, the layers, the size and the colors.` });
+  }, [area, areaSource, settings, colors]);
+
+  const onLoadSettings = useCallback(
+    async (file) => {
+      try {
+        const loaded = parseSettingsFile(await file.text());
+        setSettings(loaded.settings);
+        setColors(loaded.colors);
+        if (loaded.area) {
+          setArea(loaded.area);
+          setAreaSource(loaded.areaSource);
+          setStage('map');
+        }
+        setNotice({ tone: 'ok', text: `Loaded ${file.name}. Generate to rebuild the model.` });
+      } catch (err) {
+        setNotice({ tone: 'error', text: err.message });
+      }
+    },
+    [],
+  );
+
   /* ---------------- generate ---------------- */
 
   const busy = job?.status === 'running' || job?.status === 'loading';
@@ -215,7 +209,7 @@ export default function App() {
     setExportStatus('');
     try {
       const id = await api.startGenerate(buildGenerateRequest(area, settings));
-      setJob({ id, status: 'running', step: 'queued', progress: 0, detail: 'Starting…' });
+      setJob({ id, status: 'running', step: 'queued', progress: 0, detail: 'Starting…', area });
       stopPolling();
       pollRef.current = setInterval(async () => {
         try {
@@ -226,15 +220,15 @@ export default function App() {
           }
           stopPolling();
           if (j.status === 'error') {
-            setJob({ id, status: 'error', error: j.error });
+            setJob({ id, status: 'error', error: j.error, area });
             setNotice({ tone: 'error', text: j.error });
             return;
           }
-          setJob({ id, status: 'loading', progress: 1, detail: 'Loading the model into the viewer' , model: j.model });
+          setJob({ id, status: 'loading', progress: 1, detail: 'Loading the model into the viewer', model: j.model, area });
           const buf = await api.fetchMesh(id);
           const parsed = parseMeshPayload(buf);
           setMesh(parsed);
-          setJob({ id, status: 'done', progress: 1, model: j.model });
+          setJob({ id, status: 'done', progress: 1, model: j.model, area });
           setStage('model');
           // First model, or bands that can't drive a print yet: propose bands
           // from the model's own elevation range.
@@ -245,7 +239,7 @@ export default function App() {
           );
         } catch (err) {
           stopPolling();
-          setJob({ id, status: 'error', error: err.message });
+          setJob({ id, status: 'error', error: err.message, area });
           setNotice({ tone: 'error', text: err.message });
         }
       }, 500);
@@ -266,6 +260,8 @@ export default function App() {
   /* ---------------- export ---------------- */
 
   const model = job?.status === 'done' ? job.model : null;
+  // The relief readout only trusts a model made for the area now shown.
+  const modelForArea = model && job.area === area ? model : null;
   const presentKeys = useMemo(() => (mesh ? mesh.parts.map((p) => p.key) : []), [mesh]);
   const nColors = mesh ? colorsUsed(colors, presentKeys) : 0;
 
@@ -273,12 +269,12 @@ export default function App() {
     async (format) => {
       if (!job?.id || !model) return;
       if (format === '3mf' && colors.mode === 'elevation' && !bandsComplete(colors.bands)) {
-        setNotice({ tone: 'error', text: 'Finish the elevation bands (a colour each, and an elevation for all but the top one) before exporting.' });
+        setNotice({ tone: 'error', text: 'Finish the elevation bands (a color each, and an elevation for all but the top one) before exporting.' });
         return;
       }
       setExportStatus(`Writing the ${format.toUpperCase()}…`);
       try {
-        // The STL is the single-colour print: terrain plus buildings; water,
+        // The STL is the single-color print: terrain plus buildings; water,
         // roads and parks are the recesses already carved into the terrain.
         const include = PART_KEYS.filter(
           (k) =>
@@ -296,7 +292,7 @@ export default function App() {
         api.downloadBlob(blob, filename);
         setExportStatus(
           format === '3mf'
-            ? `Saved ${filename} · ${n} ${n === 1 ? 'colour' : 'colours'} · ${(blob.size / 1e6).toFixed(1)} MB`
+            ? `Saved ${filename} · ${n} ${n === 1 ? 'color' : 'colors'} · ${(blob.size / 1e6).toFixed(1)} MB`
             : `Saved ${filename} · ${(blob.size / 1e6).toFixed(1)} MB`,
         );
       } catch (err) {
@@ -311,7 +307,7 @@ export default function App() {
 
   return (
     <div className={styles.app}>
-      <TopBar stage={stage} onStage={setStage} hasModel={!!mesh} theme={theme} onTheme={setTheme} />
+      <TopBar stage={stage} onStage={setStage} />
       <div className={styles.body}>
         <aside className={styles.panel}>
           <div className={styles.sections}>
@@ -325,8 +321,8 @@ export default function App() {
               onClearArea={() => setAreaFrom(null, null)}
               onShowMap={() => setStage('map')}
             />
-            <LayersSection layers={settings.layers} onLayer={onLayer} onRoadClass={onRoadClass} widthFloorMm={widthFloorMm} />
-            <SizeSection settings={settings} readout={readout} onDataset={onDataset} onSizing={onSizing} onResolution={onResolution} />
+            <LayersSection layers={settings.layers} isRect={isRect} onLayer={onLayer} onRoadClass={onRoadClass} onRoadPreset={onRoadPreset} widthFloorMm={widthFloorMm} />
+            <SizeSection settings={settings} readout={readout} model={modelForArea} isRect={isRect} onDataset={onDataset} onSizing={onSizing} onResolution={onResolution} />
             <ColorsSection colors={colors} presentKeys={presentKeys} model={model} onChange={onColors} nColors={nColors || (colors.mode === 'elevation' ? colors.bands.length : 1)} />
             <ExportSection model={model} nColors={nColors} bed={bed} busy={busy} onExport={onExport} exportStatus={exportStatus} />
           </div>
@@ -345,6 +341,25 @@ export default function App() {
                 <span className={styles.progressText}>{job.detail || job.step}</span>
               </div>
             )}
+            <div className={styles.fileRow}>
+              <Button size="sm" variant="ghost" onClick={onSaveSettings} title="Download the area and every setting as a small JSON file">
+                Save settings
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()} title="Load a saved settings file">
+                Load settings…
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onLoadSettings(file);
+                  e.target.value = '';
+                }}
+              />
+            </div>
             <Button variant="primary" className={styles.generate} onClick={onGenerate} disabled={busy} title="Ctrl+Enter">
               {busy ? 'Generating…' : mesh ? 'Generate again' : 'Generate model'}
             </Button>
@@ -353,17 +368,17 @@ export default function App() {
 
         <main className={styles.stage}>
           <div className={styles.stageLayer} hidden={stage !== 'map'}>
-            <MapStage area={area} theme={effectiveTheme} onAreaCreated={onAreaCreated} onAreaEdited={onAreaEdited} onAreaDeleted={onAreaDeleted} />
+            <MapStage area={area} onAreaCreated={onAreaCreated} onAreaEdited={onAreaEdited} onAreaDeleted={onAreaDeleted} />
             {!area && (
               <div className={styles.mapHint} role="note">
                 <strong>Start with an area.</strong> Draw one with the tools at the top-left of the
                 map, or pick a town or state in the panel. Then generate, and the model appears on a
-                print bed, ready to recolour and export.
+                print bed, ready to recolor and export.
               </div>
             )}
           </div>
           <div className={styles.stageLayer} hidden={stage !== 'model'}>
-            <ModelStage mesh={mesh} model={model} style={colors} theme={effectiveTheme} bed={bed} onBedChange={setBed} busy={busy} />
+            <ModelStage mesh={mesh} model={model} style={colors} bed={bed} onBedChange={setBed} busy={busy} />
           </div>
         </main>
       </div>

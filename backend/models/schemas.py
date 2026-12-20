@@ -45,10 +45,15 @@ class StreamWidths(BaseModel):
 class WaterLayer(BaseModel):
     """Sea (by elevation, F-33), lakes (each flattened to its own plane,
     F-22), streams (V-profile carve, F-28) and the ocean rim around the
-    coastal edges (F-53), all one Water part."""
+    coastal edges (F-53), all one Water part. `ocean` applies to a drawn
+    rectangle with the sea on (F-63): `fill` prints every ocean cell as flat
+    water out to the edges (a solid slab); `cut` leaves the ocean unprinted
+    so the print follows the coast, with the rim as an option inside the
+    rectangle."""
 
     enabled: bool = False
     sea: bool = True
+    ocean: Literal["fill", "cut"] = "fill"
     lakes: bool = True
     streams: bool = True
     named_only: bool = True  # F-31: only waterways with a `name` tag

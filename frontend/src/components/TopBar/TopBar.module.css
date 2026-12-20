@@ -39,11 +39,6 @@
   color: var(--color-accent);
 }
 
-.tagline {
-  font-size: var(--text-xs);
-  color: var(--color-faint);
-}
-
 .center {
   display: flex;
   justify-content: center;
@@ -59,10 +54,6 @@
     grid-template-columns: auto 1fr auto;
     gap: var(--space-3);
     padding: 0 var(--space-4);
-  }
-
-  .tagline {
-    display: none;
   }
 
   .center {

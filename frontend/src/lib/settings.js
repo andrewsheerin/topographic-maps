@@ -24,14 +24,37 @@ export const DATASETS = [
 // user-provided 2026-09-03): the auto-resolution target (F-34).
 export const EXTRUSION_LINE_WIDTH_MM = 0.42;
 
+// Must name the same classes as constants.ROAD_WIDTHS_MM: the backend carves
+// only those (a test in backend/tests/test_roads.py keeps them in step).
 export const ROAD_CLASSES = [
   { key: 'motorway', label: 'Motorway', width: '0.8' },
   { key: 'trunk', label: 'Trunk', width: '0.7' },
   { key: 'primary', label: 'Primary', width: '0.6' },
   { key: 'secondary', label: 'Secondary', width: '0.5' },
   { key: 'tertiary', label: 'Tertiary', width: '0.5' },
+  { key: 'unclassified', label: 'Unclassified', width: '0.5' },
   { key: 'residential', label: 'Residential', width: '0.5' },
 ];
+
+// The two presets next to the class checkboxes (F-64): every class, or the
+// major roads only. The checkboxes stay for fine control.
+export const ROAD_PRESETS = {
+  all: ROAD_CLASSES.map((c) => c.key),
+  major: ['motorway', 'trunk', 'primary', 'secondary'],
+};
+
+/** Settings with the road classes of `preset` on and the rest off. */
+export function withRoadPreset(settings, preset) {
+  const keys = ROAD_PRESETS[preset];
+  const classes = {};
+  ROAD_CLASSES.forEach((c) => {
+    classes[c.key] = { ...settings.layers.roads.classes[c.key], on: keys.includes(c.key) };
+  });
+  return {
+    ...settings,
+    layers: { ...settings.layers, roads: { ...settings.layers.roads, classes } },
+  };
+}
 
 export const DEFAULT_SETTINGS = {
   dataset: 'USGS10m_aws',
@@ -50,6 +73,9 @@ export const DEFAULT_SETTINGS = {
     water: {
       enabled: true,
       sea: true,
+      // The ocean inside a drawn rectangle (F-63): 'fill' prints it as flat
+      // water out to the edges (a solid slab), 'cut' leaves it unprinted.
+      ocean: 'fill',
       lakes: true,
       streams: true,
       namedOnly: true,
@@ -112,6 +138,41 @@ export function resolutionReadout(area, settings) {
   return { cellMm, triangles: 4 * cells, extents };
 }
 
+/** The clip dimensions the settings ask for, or null. */
+function clipDims(sizing) {
+  if (!sizing.cleanEdges) return null;
+  if (sizing.clipShape === 'square' && num(sizing.clipSide) > 0) {
+    return { w: num(sizing.clipSide), h: num(sizing.clipSide) };
+  }
+  if (sizing.clipShape === 'custom' && num(sizing.clipWidth) > 0 && num(sizing.clipHeight) > 0) {
+    return { w: num(sizing.clipWidth), h: num(sizing.clipHeight) };
+  }
+  return null;
+}
+
+/** The terrain's relief in print mm: the highest point of the terrain
+    surface above its lowest (the base excluded). Exact from the model when
+    it was generated with the current exaggeration and size; otherwise an
+    estimate, the model's relief scaled by the change in both. Null without
+    a model (the caller passes none when the area has changed since). */
+export function reliefReadout(model, settings) {
+  if (!model || !model.settings?.sizing) return null;
+  const then = model.settings.sizing;
+  const reliefThen = (model.elevation_max_m - model.z0_m) * model.z_scale * model.mm_per_m;
+  const zNow = num(settings.sizing.zScale, model.z_scale);
+  const dimsNow = clipDims(settings.sizing);
+  const dimsThen = then.clip_width_mm && then.clip_height_mm;
+  let ratio;
+  if (dimsNow && dimsThen) ratio = dimsNow.w / then.clip_width_mm;
+  else if (!dimsNow && !dimsThen) ratio = num(settings.sizing.targetMaxMm, then.target_max_mm) / then.target_max_mm;
+  else {
+    const nowLong = dimsNow ? Math.max(dimsNow.w, dimsNow.h) : num(settings.sizing.targetMaxMm);
+    ratio = nowLong / Math.max(model.size_mm[0], model.size_mm[1]);
+  }
+  const exact = zNow === model.z_scale && ratio === 1;
+  return { mm: reliefThen * (zNow / model.z_scale) * ratio, exact };
+}
+
 /** Settings -> GenerateRequest body. */
 export function buildGenerateRequest(area, s) {
   const w = s.layers.water;
@@ -123,15 +184,8 @@ export function buildGenerateRequest(area, s) {
   ROAD_CLASSES.forEach((c) => {
     etch[c.key] = { width_mm: num(r.classes[c.key].width), depth_mm: num(r.depth) };
   });
-  const clip =
-    s.sizing.cleanEdges && s.sizing.clipShape === 'square' && num(s.sizing.clipSide) > 0
-      ? { clip_width_mm: num(s.sizing.clipSide), clip_height_mm: num(s.sizing.clipSide) }
-      : s.sizing.cleanEdges &&
-          s.sizing.clipShape === 'custom' &&
-          num(s.sizing.clipWidth) > 0 &&
-          num(s.sizing.clipHeight) > 0
-        ? { clip_width_mm: num(s.sizing.clipWidth), clip_height_mm: num(s.sizing.clipHeight) }
-        : {};
+  const dims = clipDims(s.sizing);
+  const clip = dims ? { clip_width_mm: dims.w, clip_height_mm: dims.h } : {};
   return {
     area,
     dem_dataset: s.dataset,
@@ -150,6 +204,7 @@ export function buildGenerateRequest(area, s) {
       water: {
         enabled: w.enabled,
         sea: w.sea,
+        ocean: w.ocean,
         lakes: w.lakes,
         streams: w.streams,
         named_only: w.namedOnly,

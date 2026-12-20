@@ -12,8 +12,8 @@ import {
 import styles from './ColorsSection.module.css';
 
 const MODES = [
-  { value: 'feature', label: 'By feature', title: 'One colour per part: land, water, roads…' },
-  { value: 'elevation', label: 'By elevation', title: 'Terrain in elevation bands; other parts keep their colour' },
+  { value: 'feature', label: 'By feature', title: 'One color per part: land, water, roads…' },
+  { value: 'elevation', label: 'By elevation', title: 'Terrain in elevation bands; other parts keep their color' },
 ];
 
 function ColorInput({ id, value, onChange, label }) {
@@ -22,7 +22,7 @@ function ColorInput({ id, value, onChange, label }) {
     <span className={styles.colorInput}>
       <input
         type="color"
-        aria-label={`${label} colour`}
+        aria-label={`${label} color`}
         value={valid ? value : '#888888'}
         onChange={(e) => onChange(e.target.value.toUpperCase())}
       />
@@ -41,8 +41,8 @@ function ColorInput({ id, value, onChange, label }) {
 }
 
 /**
- * Live colouring of the model: by feature (one colour per part) or by
- * elevation bands on the terrain. Every change recolours the viewer at once;
+ * Live coloring of the model: by feature (one color per part) or by
+ * elevation bands on the terrain. Every change recolors the viewer at once;
  * the same choices drive the 3MF export.
  */
 export default function ColorsSection({ colors, presentKeys, model, onChange, nColors }) {
@@ -67,8 +67,8 @@ export default function ColorsSection({ colors, presentKeys, model, onChange, nC
   };
 
   return (
-    <Section step="4" title="Colours" summary={`${nColors} ${nColors === 1 ? 'filament' : 'filaments'}`}>
-      <Segmented value={mode} options={MODES} onChange={(v) => onChange({ mode: v })} ariaLabel="Colour mode" />
+    <Section step="4" title="Colors" summary={`${nColors} ${nColors === 1 ? 'filament' : 'filaments'}`}>
+      <Segmented value={mode} options={MODES} onChange={(v) => onChange({ mode: v })} ariaLabel="Color mode" />
 
       {mode === 'feature' && (
         <PartRow
@@ -133,7 +133,7 @@ export default function ColorsSection({ colors, presentKeys, model, onChange, nC
             )}
           </div>
           {!bandsComplete(bands) && (
-            <p className={styles.warn}>Every band needs a colour and, except the top one, an elevation.</p>
+            <p className={styles.warn}>Every band needs a color and, except the top one, an elevation.</p>
           )}
         </div>
       )}

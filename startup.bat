@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-echo Starting Terrain STL Generator...
+echo Starting Topo Maps...
 
 :: 1) Python virtual environment
 if not exist .venv (

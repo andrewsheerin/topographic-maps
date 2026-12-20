@@ -8,6 +8,7 @@ everywhere except inside a flattened lake or the sea."""
 
 import geopandas as gpd
 import numpy as np
+import pytest
 from rasterio.transform import from_origin
 from shapely.geometry import LineString, box
 
@@ -156,3 +157,27 @@ def test_relation_polygon_stitches_outers_and_subtracts_islands():
     geom = _relation_polygon(el)
     assert geom is not None
     assert geom.area == 16.0 - 1.0
+
+
+def test_relation_with_self_crossing_inner_ring_still_parses():
+    # F-71: relation 19085227 (a wood on Cape Cod) has an inner ring that
+    # crosses itself; the raw union raised a GEOS TopologyException and the
+    # whole generation failed. The ring is made valid first: a bow tie
+    # becomes two triangles, and the outer loses only their area.
+    bow_tie = [(1.0, 1.0), (3.0, 3.0), (3.0, 1.0), (1.0, 3.0), (1.0, 1.0)]
+    el = {
+        "type": "relation",
+        "members": [
+            {
+                "role": "outer",
+                "geometry": [
+                    {"lon": x, "lat": y}
+                    for x, y in [(0, 0), (4, 0), (4, 4), (0, 4), (0, 0)]
+                ],
+            },
+            {"role": "inner", "geometry": [{"lon": x, "lat": y} for x, y in bow_tie]},
+        ],
+    }
+    geom = _relation_polygon(el)
+    assert geom is not None and geom.is_valid
+    assert geom.area == pytest.approx(16.0 - 2.0)

@@ -126,16 +126,11 @@ input[type="color"] {
   border-color: var(--color-border);
 }
 
-:root[data-theme="dark"] .leaflet-draw-toolbar a,
-:root[data-theme="dark"] .leaflet-control-zoom a {
+/* Leaflet's toolbar glyphs are drawn for a light map; invert them for the
+   dark surface. */
+.leaflet-draw-toolbar a,
+.leaflet-control-zoom a {
   filter: invert(0.85) hue-rotate(180deg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .leaflet-draw-toolbar a,
-  :root:not([data-theme="light"]) .leaflet-control-zoom a {
-    filter: invert(0.85) hue-rotate(180deg);
-  }
 }
 
 .leaflet-draw-toolbar .leaflet-draw-draw-square {

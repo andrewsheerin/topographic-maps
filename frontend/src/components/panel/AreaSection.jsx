@@ -56,7 +56,7 @@ export default function AreaSection({
             Use the tools at the top-left of the map to draw a polygon, rectangle, square or
             circle. Shapes stay editable. Or place an exact square around a point:
           </p>
-          <Field label="Centre (lat, lon)" htmlFor="squareCenter">
+          <Field label="Center (lat, lon)" htmlFor="squareCenter">
             <input
               id="squareCenter"
               type="text"

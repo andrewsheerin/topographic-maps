@@ -1,8 +1,15 @@
+import Button from '../ui/Button.jsx';
 import Field from '../ui/Field.jsx';
 import Section from '../ui/Section.jsx';
+import Segmented from '../ui/Segmented.jsx';
 import Switch from '../ui/Switch.jsx';
-import { ROAD_CLASSES } from '../../lib/settings.js';
+import { ROAD_CLASSES, ROAD_PRESETS } from '../../lib/settings.js';
 import styles from './LayersSection.module.css';
+
+const OCEAN_MODES = [
+  { value: 'fill', label: 'Fill', title: 'Ocean prints as flat water out to the edges' },
+  { value: 'cut', label: 'Cut away', title: 'Ocean is left out; the print follows the coast' },
+];
 
 function Num({ id, value, onChange, step = '0.1', min = '0', disabled = false }) {
   return (
@@ -18,17 +25,31 @@ function Num({ id, value, onChange, step = '0.1', min = '0', disabled = false })
   );
 }
 
+/** The preset whose classes are exactly the ones on, or null. */
+function activePreset(classes) {
+  const on = ROAD_CLASSES.filter((c) => classes[c.key].on).map((c) => c.key);
+  return Object.keys(ROAD_PRESETS).find(
+    (p) => ROAD_PRESETS[p].length === on.length && ROAD_PRESETS[p].every((k) => on.includes(k)),
+  ) ?? null;
+}
+
 /**
  * Which OpenStreetMap features join the print, each as its own part, and
- * their print-millimetre dimensions. Off means no fetch for that layer.
+ * their print-millimeter dimensions. Off means no fetch for that layer.
+ * `isRect`: the area is a drawn rectangle, which gets the ocean's Fill /
+ * Cut away choice instead of the outer rim.
  */
-export default function LayersSection({ layers, onLayer, onRoadClass, widthFloorMm }) {
+export default function LayersSection({ layers, isRect, onLayer, onRoadClass, onRoadPreset, widthFloorMm }) {
   const { water, roads, buildings, parks } = layers;
   const on = [water.enabled && 'water', roads.enabled && 'roads', buildings.enabled && 'buildings', parks.enabled && 'parks']
     .filter(Boolean)
     .join(', ');
   const floorHint =
     widthFloorMm != null ? `Widths below ${widthFloorMm.toFixed(2)} mm print at ${widthFloorMm.toFixed(2)} mm (one cell or one extrusion line).` : null;
+  // A drawn rectangle keeps its edges: the rim runs inside it, along the
+  // coast, and only when the ocean is cut away.
+  const rimApplies = !isRect || (water.sea && water.ocean === 'cut');
+  const preset = activePreset(roads.classes);
 
   return (
     <Section step="2" title="Layers" summary={on || 'terrain only'}>
@@ -47,14 +68,35 @@ export default function LayersSection({ layers, onLayer, onRoadClass, widthFloor
               <label><input type="checkbox" checked={water.lakes} onChange={(e) => onLayer('water', 'lakes', e.target.checked)} /> Lakes</label>
               <label><input type="checkbox" checked={water.streams} onChange={(e) => onLayer('water', 'streams', e.target.checked)} /> Streams</label>
               <label><input type="checkbox" checked={water.namedOnly} disabled={!water.streams} onChange={(e) => onLayer('water', 'namedOnly', e.target.checked)} /> Named only</label>
-              <label><input type="checkbox" checked={water.rim} onChange={(e) => onLayer('water', 'rim', e.target.checked)} /> Ocean rim</label>
+              <label title={rimApplies ? undefined : 'A drawn rectangle gets a rim only when the ocean is cut away'}>
+                <input type="checkbox" checked={water.rim} disabled={!rimApplies} onChange={(e) => onLayer('water', 'rim', e.target.checked)} /> Ocean rim
+              </label>
             </div>
+            {isRect && water.sea && (
+              <div className={styles.ocean}>
+                <div className={styles.oceanRow}>
+                  <span className={styles.oceanLabel}>Ocean in the rectangle</span>
+                  <Segmented
+                    value={water.ocean}
+                    options={OCEAN_MODES}
+                    onChange={(v) => onLayer('water', 'ocean', v)}
+                    ariaLabel="Ocean in the rectangle"
+                    size="sm"
+                  />
+                </div>
+                <p className={styles.hint}>
+                  {water.ocean === 'fill'
+                    ? 'Every ocean cell prints as flat water at the sea surface, out to the edges: a solid slab.'
+                    : 'Ocean cells are not printed, so the print follows the coast inside the rectangle. The rim, if on, runs along that coast.'}
+                </p>
+              </div>
+            )}
             <div className={styles.grid}>
               <Field label="Sea level" htmlFor="seaLevel" unit="m" inline>
                 <Num id="seaLevel" value={water.seaLevel} onChange={(v) => onLayer('water', 'seaLevel', v)} min="-100" />
               </Field>
               <Field label="Ocean rim" htmlFor="rimWidth" unit="mm" inline>
-                <Num id="rimWidth" value={water.rimWidth} disabled={!water.rim} onChange={(v) => onLayer('water', 'rimWidth', v)} />
+                <Num id="rimWidth" value={water.rimWidth} disabled={!water.rim || !rimApplies} onChange={(v) => onLayer('water', 'rimWidth', v)} />
               </Field>
               <Field label="Recess" htmlFor="waterRecess" unit="mm" inline>
                 <Num id="waterRecess" value={water.recess} onChange={(v) => onLayer('water', 'recess', v)} />
@@ -84,6 +126,14 @@ export default function LayersSection({ layers, onLayer, onRoadClass, widthFloor
         />
         {roads.enabled && (
           <div className={styles.options}>
+            <div className={styles.presets} role="group" aria-label="Road presets">
+              <Button size="sm" variant="ghost" aria-pressed={preset === 'all'} onClick={() => onRoadPreset('all')}>
+                All roads
+              </Button>
+              <Button size="sm" variant="ghost" aria-pressed={preset === 'major'} onClick={() => onRoadPreset('major')}>
+                Major roads
+              </Button>
+            </div>
             <ul className={styles.classes}>
               {ROAD_CLASSES.map((c) => (
                 <li key={c.key}>
