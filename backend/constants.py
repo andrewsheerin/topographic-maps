@@ -19,23 +19,28 @@ FEET_TO_M = 0.3048
 # --- Road classes (carve widths and depth) -------------------------------
 
 # OSM `highway` classes the app carves, with the print width (mm) per class
-# and one shared depth; the UI's defaults mirror these (D-1).
+# and one shared depth; the UI's class list (`frontend/src/lib/settings.js`,
+# ROAD_CLASSES) must name the same classes, because only these are carved.
 # Andrew asked for thinner roads, about 0.5 mm, and left the values to
-# Claude (2026-12-11, D-1): the minor classes sit at 0.5 mm, just above the
-# 0.42 mm floor, with a small step up for major roads. Depth 0.4 mm is two
-# 0.2 mm layers, the same as parks and streams.
+# Claude (2026-12-11, D-1, confirmed 2026-12-14): the minor classes sit at
+# 0.5 mm, just above the 0.42 mm floor, with a small step up for major roads.
+# Depth 0.4 mm is two 0.2 mm layers, the same as parks and streams.
+# `unclassified` (a minor through road; the Goat Island causeway in Newport)
+# joined on 2026-12-20 (F-61) at the minor width.
 ROAD_WIDTHS_MM = {
     "motorway": 0.8,
     "trunk": 0.7,
     "primary": 0.6,
     "secondary": 0.5,
     "tertiary": 0.5,
+    "unclassified": 0.5,
     "residential": 0.5,
 }
 ROAD_DEPTH_MM = 0.4
 
 # Where road buffers overlap (junctions), the DEEPEST carve wins; depths do
-# not add up (D-2, PROPOSED; matches the carve plan's documented contract).
+# not add up (D-2; Andrew 2026-12-14: stands, to be confirmed after a test
+# print; matches the carve plan's documented contract).
 
 # Sanity caps applied to per-request carve params to reject absurd input.
 # Source: original app author defaults.
@@ -71,7 +76,7 @@ STREAM_AA_FACTOR = 4
 
 # Minimum renderable feature width, print mm: one extrusion line of a 0.4 mm
 # nozzle. Stream and road widths below max(cell size, this) are clamped
-# (F-28 W-5; extended to roads in the rebuild, D-1 PROPOSED).
+# (F-28 W-5; extended to roads in the rebuild, kept under D-1).
 # Source: user-provided 2026-09-03.
 EXTRUSION_LINE_WIDTH_MM = 0.42
 
@@ -247,7 +252,7 @@ OVERPASS_ENDPOINTS = [
 
 # Identifying User-Agent per OSM usage policy. overpass-api.de rejects the
 # default python-requests agent with HTTP 406 (verified 2026-09-03, F-24).
-# Contact email left out of the public repo (D-6).
+# Contact email left out of the public repo (D-6, Andrew 2026-12-14).
 OVERPASS_USER_AGENT = "TopoMaps/2.0 (personal terrain-print app)"
 
 # Server-side query timeout and the HTTP read timeout wrapping it, seconds.

@@ -24,6 +24,15 @@ export const DEFAULT_PART_COLORS = {
   buildings: '#FFFFFF',
 };
 
+// The panel's starting colour state: by feature, Andrew's filaments, no
+// bands yet (proposed from the first model), every part shown.
+export const DEFAULT_COLORS = {
+  mode: 'feature',
+  parts: DEFAULT_PART_COLORS,
+  bands: [],
+  visible: {},
+};
+
 export const BAND_PALETTES = {
   'Alpine': ['#3E6B3A', '#7A9E5B', '#B9A67A', '#8C8273', '#F2F2EE'],
   'Desert': ['#C9A76A', '#D8B77C', '#B9875A', '#8E5E3C', '#5E3F2E'],
