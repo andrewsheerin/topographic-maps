@@ -6,13 +6,7 @@ const STAGES = [
   { value: 'model', label: 'Model' },
 ];
 
-const THEMES = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'Auto' },
-];
-
-export default function TopBar({ stage, onStage, hasModel, theme, onTheme }) {
+export default function TopBar({ stage, onStage }) {
   return (
     <header className={styles.bar}>
       <div className={styles.brand}>
@@ -20,19 +14,11 @@ export default function TopBar({ stage, onStage, hasModel, theme, onTheme }) {
         <span className={styles.wordmark}>
           Topo <span className={styles.wordmarkAccent}>Maps</span>
         </span>
-        <span className={styles.tagline}>a place, printed</span>
       </div>
       <div className={styles.center}>
-        <Segmented
-          value={stage}
-          options={STAGES.map((s) => (s.value === 'model' && !hasModel ? { ...s, label: 'Model' } : s))}
-          onChange={onStage}
-          ariaLabel="Stage"
-        />
+        <Segmented value={stage} options={STAGES} onChange={onStage} ariaLabel="Stage" />
       </div>
-      <div className={styles.right}>
-        <Segmented value={theme} options={THEMES} onChange={onTheme} ariaLabel="Theme" size="sm" />
-      </div>
+      <div className={styles.right} />
     </header>
   );
 }

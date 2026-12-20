@@ -49,6 +49,12 @@
   color: var(--color-text);
 }
 
+/* A preset button whose choice is the current one. */
+.btn[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
 .danger {
   color: var(--color-danger);
   border-color: var(--color-danger);

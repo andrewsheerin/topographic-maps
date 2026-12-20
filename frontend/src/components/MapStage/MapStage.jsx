@@ -21,7 +21,7 @@ function cssColor(name) {
  * `area` prop (a polygon Feature or null); user edits come back through the
  * callbacks so React stays the source of truth.
  */
-export default function MapStage({ area, theme, onAreaCreated, onAreaEdited, onAreaDeleted }) {
+export default function MapStage({ area, onAreaCreated, onAreaEdited, onAreaDeleted }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const drawnItemsRef = useRef(null);
@@ -135,13 +135,6 @@ export default function MapStage({ area, theme, onAreaCreated, onAreaEdited, onA
     const bounds = layer.getBounds && layer.getBounds();
     if (bounds && bounds.isValid()) map.fitBounds(bounds.pad(0.2));
   }, [area]);
-
-  useEffect(() => {
-    const drawnItems = drawnItemsRef.current;
-    if (!drawnItems) return;
-    const accent = cssColor('--color-accent');
-    drawnItems.eachLayer((l) => l.setStyle && l.setStyle({ color: accent }));
-  }, [theme]);
 
   return <div ref={containerRef} className={styles.map} />;
 }

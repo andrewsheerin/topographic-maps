@@ -1,7 +1,7 @@
 import Field from '../ui/Field.jsx';
 import Section from '../ui/Section.jsx';
 import Switch from '../ui/Switch.jsx';
-import { DATASETS } from '../../lib/settings.js';
+import { DATASETS, reliefReadout } from '../../lib/settings.js';
 import styles from './SizeSection.module.css';
 
 function formatTriangles(n) {
@@ -10,8 +10,13 @@ function formatTriangles(n) {
   return String(Math.round(n));
 }
 
-/** Elevation source, print size, vertical exaggeration, base, edges, detail. */
-export default function SizeSection({ settings, readout, onDataset, onSizing, onResolution }) {
+/**
+ * Elevation source, print size, vertical exaggeration, base, edges, detail.
+ * `model` is the last model generated for the current area (or null): its
+ * relief feeds the summary's millimeter readout. `isRect`: the area is a
+ * drawn rectangle, which prints at its drawn extent with straight edges.
+ */
+export default function SizeSection({ settings, readout, model, isRect, onDataset, onSizing, onResolution }) {
   const { sizing, resolution } = settings;
   const dims =
     sizing.cleanEdges && sizing.clipShape === 'square'
@@ -20,9 +25,13 @@ export default function SizeSection({ settings, readout, onDataset, onSizing, on
         ? `${sizing.clipWidth || '?'} × ${sizing.clipHeight || '?'} mm`
         : `${sizing.targetMaxMm} mm`;
   const dimsGovern = sizing.cleanEdges && sizing.clipShape !== 'largest';
+  const relief = reliefReadout(model, settings);
+  const reliefText = relief
+    ? `${sizing.zScale}× · ${relief.exact ? '' : '≈ '}${relief.mm.toFixed(1)} mm relief`
+    : `${sizing.zScale}× relief`;
 
   return (
-    <Section step="3" title="Size and detail" summary={`${dims} · ${sizing.zScale}× relief`}>
+    <Section step="3" title="Size and detail" summary={`${dims} · ${reliefText}`}>
       <Field label="Elevation data" htmlFor="dataset">
         <select id="dataset" value={settings.dataset} onChange={(e) => onDataset(e.target.value)}>
           {DATASETS.map((d) => (
@@ -45,7 +54,12 @@ export default function SizeSection({ settings, readout, onDataset, onSizing, on
             onChange={(e) => onSizing('targetMaxMm', e.target.value)}
           />
         </Field>
-        <Field label="Vertical exaggeration" htmlFor="zScale" unit="×">
+        <Field
+          label="Vertical exaggeration"
+          htmlFor="zScale"
+          unit="×"
+          hint={relief ? `${relief.exact ? '' : 'About '}${relief.mm.toFixed(1)} mm from the lowest to the highest point of the terrain, above the base.` : 'The relief in mm shows here after a generate.'}
+        >
           <input
             id="zScale"
             type="number"
@@ -71,7 +85,7 @@ export default function SizeSection({ settings, readout, onDataset, onSizing, on
       <Switch
         id="cleanEdges"
         label="Straight edges"
-        hint="Clip to a clean rectangle inside the area"
+        hint={isRect ? 'A drawn rectangle already prints at its drawn extent with straight edges; turn this on for an exact square or width × height inside it' : 'Clip to a clean rectangle inside the area'}
         checked={sizing.cleanEdges}
         onChange={(v) => onSizing('cleanEdges', v)}
       />
