@@ -1,49 +1,130 @@
+/* Topo Maps design tokens. Every colour, size and space in the app is one of
+   these. Two themes: paper (light) and pine (dark); `data-theme` on <html>
+   picks one, otherwise the OS preference does. */
+
 :root {
-  /* ---------- Color (dark, acid-green theme) ---------- */
-  --color-bg: #0b0f14;
-  --color-surface: #111825;
-  --color-text: #e6edf3;
-  --color-muted: #9fb0c3;
-  --color-accent: #0bf5b2;
-  --color-border: rgba(255, 255, 255, 0.08);
-  --color-input-bg: rgba(255, 255, 255, 0.06);
-  --color-input-text: #f4f7fb;
-  --color-accent-soft: rgba(11, 245, 178, 0.14);
-  --color-accent-strong: rgba(11, 245, 178, 0.65);
-  --color-hover: rgba(255, 255, 255, 0.04);
-
-  /* Additional colors preserved from the original (kept here as tokens so no
-     raw hex/rgb values live outside this file). */
-  --color-button-bg: rgba(255, 255, 255, 0.05);
-  --color-surface-soft: rgba(255, 255, 255, 0.03);
-  --color-accent-hover: rgba(11, 245, 178, 0.4);
-  --color-select-option: #10151c;
-  --color-text-disabled: rgba(230, 237, 243, 0.65);
-  --color-border-disabled: rgba(255, 255, 255, 0.06);
-
   /* ---------- Type ---------- */
-  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif;
-  --font-display: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
   --text-xs: 11px;
-  --text-sm: 13px;
+  --text-sm: 12.5px;
   --text-base: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 40px;
+  --leading: 1.45;
 
   /* ---------- Space ---------- */
   --space-1: 4px;
   --space-2: 6px;
   --space-3: 8px;
-  --space-4: 10px;
-  --space-5: 12px;
-  --space-6: 16px;
-  --space-7: 24px;
-  --space-8: 32px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 20px;
+  --space-7: 28px;
+  --space-8: 40px;
 
-  /* ---------- Radius / border ---------- */
-  --radius-sm: 10px;
-  --radius-md: 12px;
+  /* ---------- Radius / border / shadow ---------- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
   --border-width: 1px;
+  --shadow-sm: 0 1px 2px rgba(20, 28, 24, 0.08);
+  --shadow-md: 0 6px 24px rgba(20, 28, 24, 0.12);
+
+  /* ---------- Layout ---------- */
+  --panel-width: 380px;
+  --topbar-height: 52px;
+  --control-height: 32px;
+  --focus-ring: 0 0 0 3px var(--color-accent-soft);
+  --motion: 160ms ease;
+
+  /* ---------- Colour: paper (light) ---------- */
+  --color-bg: #f3f0e8;
+  --color-surface: #fbfaf6;
+  --color-surface-2: #f0ece2;
+  --color-text: #1c2a22;
+  --color-muted: #5e6a63;
+  --color-faint: #8d968f;
+  --color-border: rgba(28, 42, 34, 0.12);
+  --color-border-strong: rgba(28, 42, 34, 0.26);
+  --color-hover: rgba(28, 42, 34, 0.05);
+  --color-input-bg: #ffffff;
+  --color-input-text: #1c2a22;
+  --color-accent: #c84f1c;
+  --color-accent-text: #ffffff;
+  --color-accent-hover: #b2451a;
+  --color-accent-soft: rgba(200, 79, 28, 0.18);
+  --color-pine: #2e6b45;
+  --color-pine-soft: rgba(46, 107, 69, 0.14);
+  --color-danger: #a33a2a;
+  --color-danger-soft: rgba(163, 58, 42, 0.12);
+  --color-contour: rgba(28, 42, 34, 0.07);
+  --color-bed: #e8e4d9;
+  --color-bed-grid: #cfc9bb;
+  --color-bed-line: #6b746e;
+  --color-stage-bg: #ece8de;
+}
+
+:root[data-theme="dark"] {
+  --color-bg: #111915;
+  --color-surface: #19231e;
+  --color-surface-2: #1f2a24;
+  --color-text: #e8ebe5;
+  --color-muted: #9ba79f;
+  --color-faint: #6f7b74;
+  --color-border: rgba(232, 235, 229, 0.1);
+  --color-border-strong: rgba(232, 235, 229, 0.24);
+  --color-hover: rgba(232, 235, 229, 0.05);
+  --color-input-bg: #0f1613;
+  --color-input-text: #e8ebe5;
+  --color-accent: #ee7a4d;
+  --color-accent-text: #15110e;
+  --color-accent-hover: #f58d64;
+  --color-accent-soft: rgba(238, 122, 77, 0.22);
+  --color-pine: #67b883;
+  --color-pine-soft: rgba(103, 184, 131, 0.16);
+  --color-danger: #e2735f;
+  --color-danger-soft: rgba(226, 115, 95, 0.16);
+  --color-contour: rgba(232, 235, 229, 0.06);
+  --color-bed: #243029;
+  --color-bed-grid: #2f3d35;
+  --color-bed-line: #8c9a92;
+  --color-stage-bg: #0d130f;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #111915;
+    --color-surface: #19231e;
+    --color-surface-2: #1f2a24;
+    --color-text: #e8ebe5;
+    --color-muted: #9ba79f;
+    --color-faint: #6f7b74;
+    --color-border: rgba(232, 235, 229, 0.1);
+    --color-border-strong: rgba(232, 235, 229, 0.24);
+    --color-hover: rgba(232, 235, 229, 0.05);
+    --color-input-bg: #0f1613;
+    --color-input-text: #e8ebe5;
+    --color-accent: #ee7a4d;
+    --color-accent-text: #15110e;
+    --color-accent-hover: #f58d64;
+    --color-accent-soft: rgba(238, 122, 77, 0.22);
+    --color-pine: #67b883;
+    --color-pine-soft: rgba(103, 184, 131, 0.16);
+    --color-danger: #e2735f;
+    --color-danger-soft: rgba(226, 115, 95, 0.16);
+    --color-contour: rgba(232, 235, 229, 0.06);
+    --color-bed: #243029;
+    --color-bed-grid: #2f3d35;
+    --color-bed-line: #8c9a92;
+    --color-stage-bg: #0d130f;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
+  }
 }

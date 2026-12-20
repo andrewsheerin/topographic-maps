@@ -1,0 +1,101 @@
+.colorInput {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hex {
+  width: 92px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+}
+
+.hex[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.partRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.partRow[data-hidden="true"] {
+  opacity: 0.55;
+}
+
+.partLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.bands {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bandHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.bandHeader select {
+  width: 120px;
+}
+
+.bandRow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.uptoField {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.uptoField input {
+  width: 80px;
+}
+
+.upto,
+.unit {
+  font-size: var(--text-xs);
+  color: var(--color-faint);
+  white-space: nowrap;
+}
+
+.bandActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.warn {
+  font-size: var(--text-xs);
+  color: var(--color-danger);
+}
+
+.note {
+  font-size: var(--text-xs);
+  color: var(--color-faint);
+}

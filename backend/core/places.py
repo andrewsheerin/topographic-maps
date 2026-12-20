@@ -122,6 +122,18 @@ def get_place(geoid: str, gpkg_path: Path = SUBDIVISIONS_GPKG) -> dict | None:
     return {**_summary(row), "geometry": to_area_geometry([row.geometry])}
 
 
+def subdivisions_near(geom_wgs84, gpkg_path: Path = SUBDIVISIONS_GPKG) -> list:
+    """Every subdivision geometry (WGS84) that intersects `geom_wgs84`: the
+    land around an area, for the ocean rim (F-53). The cartographic boundary
+    files are cut at the shoreline, so these are land outlines. Raises
+    FileNotFoundError when the dataset hasn't been fetched."""
+    if not gpkg_path.exists():
+        raise FileNotFoundError(MISSING_DATASET_MSG)
+    gdf = _load_layer(str(gpkg_path), "subdivisions")
+    hits = gdf.iloc[gdf.sindex.query(geom_wgs84, predicate="intersects")]
+    return [g for g in hits.geometry if g is not None and not g.is_empty]
+
+
 MISSING_STATES_MSG = (
     "State outlines not in the dataset. Add them with: "
     ".venv/Scripts/python.exe backend/scripts/fetch_tiger_subdivisions.py --only states"

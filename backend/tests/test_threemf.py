@@ -1,207 +1,108 @@
-"""Round-trip tests for the colored 3MF export (F-23): the written package
-must contain exactly the mesh's triangles, every face a valid palette
-reference, and the requested palette verbatim."""
+"""Round-trip tests for the multi-part 3MF writer: named objects, the
+palette verbatim, per-object default colors, optional per-face colors, and
+exact vertex/triangle counts and coordinates (to 0.1 µm)."""
 
+import io
 import zipfile
 from xml.etree import ElementTree
 
 import numpy as np
 import pytest
-from rasterio.transform import from_origin
-from shapely.geometry import box
+import trimesh
 
-from core.mesh import (
-    add_base,
-    classify_terrain_cells,
-    dem_to_mesh,
-    face_classes_for_solid,
-    flatten_water,
-)
-from core.threemf import CORE_NS, MATERIAL_NS, write_3mf
+from core.threemf import CORE_NS, ThreeMFObject, read_3mf, write_3mf
 
-PX_M = 10.0
-SCALE_XY = 0.001
-Z_SCALE = 1.0
-PALETTE = ["#1D4ED8", "#166534", "#78716C", "#F8FAFC"]  # test-only values
+PALETTE = ["#1D4ED8", "#166534", "#78716C"]
 
 
-def _solid_with_classes():
-    """A small terrain with all four classes: a lake, low ground, mid slopes,
-    a summit; returns (solid, face_classes)."""
-    rng = np.random.default_rng(5)
-    dem = rng.uniform(900.0, 1000.0, size=(12, 12)).astype(np.float32)
-    dem[:4, :4] += 1500.0  # summit above the test snowline
-    dem[8:, 8:] += 600.0  # slopes between treeline and snowline
-    transform = from_origin(0.0, 120.0, PX_M, PX_M)
-
-    dem2, water_mask = flatten_water(
-        dem, transform, [box(61.0, 11.0, 109.0, 49.0)], SCALE_XY, Z_SCALE, 0.6
-    )
-    solid = add_base(dem_to_mesh(dem2, PX_M, SCALE_XY, Z_SCALE), 2.0)
-    # Bands equivalent to the old treeline/snowline model: water slot at 0,
-    # then <1200, <2000, above.
-    cells = classify_terrain_cells(dem2, water_mask, [1200.0, 2000.0], band_offset=1)
-    face_cls = face_classes_for_solid(dem2, cells, len(solid.faces))
-    return solid, face_cls
+def _boxes():
+    a = trimesh.creation.box(extents=(10, 20, 3))
+    a.apply_translation((5, 10, 1.5))
+    b = trimesh.creation.box(extents=(4, 4, 8))
+    b.apply_translation((2, 2, 4))
+    return a, b
 
 
-def _read_model_xml(path):
-    with zipfile.ZipFile(path) as z:
-        return ElementTree.fromstring(z.read("3D/3dmodel.model"))
-
-
-def test_roundtrip_counts_colors_and_pids(tmp_path):
-    solid, face_cls = _solid_with_classes()
-    out = str(tmp_path / "terrain.3mf")
-    write_3mf(out, solid.vertices, solid.faces, face_cls, PALETTE, default_index=2)
-
-    root = _read_model_xml(out)
-    colors = root.findall(f".//{{{MATERIAL_NS}}}colorgroup/{{{MATERIAL_NS}}}color")
-    assert [c.get("color") for c in colors] == PALETTE
-
-    obj = root.find(f".//{{{CORE_NS}}}object")
-    assert obj.get("pid") == "1"
-    assert obj.get("pindex") == "2"  # base/walls default to rock
-
-    verts = root.findall(f".//{{{CORE_NS}}}vertex")
-    tris = root.findall(f".//{{{CORE_NS}}}triangle")
-    assert len(verts) == len(solid.vertices)
-    assert len(tris) == len(solid.faces)
-
-    n_verts = len(solid.vertices)
-    with_p1 = 0
-    for t in tris:
-        v = [int(t.get(k)) for k in ("v1", "v2", "v3")]
-        assert all(0 <= i < n_verts for i in v)
-        p1 = t.get("p1")
-        if p1 is not None:
-            assert 0 <= int(p1) < len(PALETTE)
-            with_p1 += 1
-    # Exactly the terrain-surface faces carry a class; base/walls rely on the
-    # object default.
-    assert with_p1 == int(np.sum(face_cls >= 0))
-    assert with_p1 > 0
-
-
-def test_all_four_classes_present_and_water_wins():
-    solid, face_cls = _solid_with_classes()
-    surface_cls = face_cls[face_cls >= 0]
-    assert set(np.unique(surface_cls)) == {0, 1, 2, 3}
-
-    # Water is elevation-independent: the flattened lake sits near 900 m
-    # (lowest band), but still classifies as water.
-    dem = np.full((3, 3), 900.0, dtype=np.float32)
-    mask = np.zeros((3, 3), dtype=bool)
-    mask[0, :] = True
-    cells = classify_terrain_cells(dem, mask, [1200.0, 2000.0], band_offset=1)
-    assert np.all(cells[0, :] == 0)  # touching the lake -> water slot
-    assert np.all(cells[1, :] == 1)  # below the first cutoff -> first band
-
-
-def test_carved_stream_cells_classify_as_water():
-    # F-27: the water mask passed to classification is lakes | streams, so a
-    # carved stream in the forest band prints in the water color.
-    import geopandas as gpd
-    from rasterio.transform import from_origin
-    from shapely.geometry import LineString
-
-    from core.mesh import carve_streams
-
-    dem = np.full((6, 6), 900.0, dtype=np.float32)
-    transform = from_origin(0.0, 60.0, 10.0, 10.0)
-    streams = gpd.GeoDataFrame(
-        {"waterway": ["stream"]},
-        geometry=[LineString([(0.0, 35.0), (60.0, 35.0)])],
-        crs=32611,
-    )
-    _, stream_mask = carve_streams(
-        dem, transform, streams, 0.001, 1.0, {"stream": 1.0}, 0.4
-    )
-    assert stream_mask.any()
-    cells = classify_terrain_cells(dem, stream_mask, [1200.0], band_offset=1)
-    assert np.all(cells[stream_mask[:-1, :-1]] == 0)
-
-
-def test_classification_bands():
-    dem = np.array(
-        [[1000.0, 1000.0], [1500.0, 1500.0], [2500.0, 2500.0]], dtype=np.float32
-    )
-    # No water slot: band_offset 0, cutoffs [1200, 2000].
-    cells = classify_terrain_cells(dem, None, [1200.0, 2000.0])
-    # Cell means: row0 1250 -> second band; row1 2000 (== cutoff, strict <)
-    # -> third band. Boundary behavior matches the old treeline/snowline.
-    assert cells.shape == (2, 1)
-    assert cells[0, 0] == 1
-    assert cells[1, 0] == 2
-
-
-def test_classification_arbitrary_band_count():
-    # Column of cells whose means step 150, 350, 550, 750, 950.
-    col = np.array([100.0, 200.0, 500.0, 600.0, 900.0, 1000.0], dtype=np.float32)
-    dem = np.column_stack([col, col])
-    # Single unbounded band: everything is index 0.
-    assert np.all(classify_terrain_cells(dem, None, []) == 0)
-    # Five bands, no water slot: each cell lands in its own band.
-    cells = classify_terrain_cells(dem, None, [200.0, 400.0, 600.0, 800.0])
-    assert list(cells[:, 0]) == [0, 1, 2, 3, 4]
-    # With a water slot, everything shifts up by one.
-    shifted = classify_terrain_cells(
-        dem, None, [200.0, 400.0, 600.0, 800.0], band_offset=1
-    )
-    assert list(shifted[:, 0]) == [1, 2, 3, 4, 5]
-
-
-def test_write_colored_3mf_sorts_bands_and_builds_palette(tmp_path):
-    # Pipeline-level (F-32): bands arrive unsorted, water slot present.
-    from core.pipeline import _write_colored_3mf
-
-    rng = np.random.default_rng(3)
-    dem = rng.uniform(900.0, 1000.0, size=(8, 8)).astype(np.float32)
-    transform = from_origin(0.0, 80.0, PX_M, PX_M)
-    dem2, water_mask = flatten_water(
-        dem, transform, [box(21.0, 21.0, 59.0, 59.0)], SCALE_XY, Z_SCALE, 0.6
-    )
-    solid = add_base(dem_to_mesh(dem2, PX_M, SCALE_XY, Z_SCALE), 2.0)
-
-    color = {
-        "water_color": "#001489",
-        "bands": [
-            {"upto_m": None, "color": "#FFFFFF"},
-            {"upto_m": 950.0, "color": "#034638"},  # unsorted on purpose
-            {"upto_m": 980.0, "color": "#7F7E83"},
-        ],
-    }
-    out = str(tmp_path / "bands.3mf")
-    _write_colored_3mf(out, dem2, water_mask, solid, color)
-
-    root = _read_model_xml(out)
-    colors = root.findall(f".//{{{MATERIAL_NS}}}colorgroup/{{{MATERIAL_NS}}}color")
-    # Palette: water first, then bands sorted by cutoff, unbounded last.
-    assert [c.get("color") for c in colors] == [
-        "#001489",
-        "#034638",
-        "#7F7E83",
-        "#FFFFFF",
+def test_roundtrip_names_colors_and_geometry():
+    a, b = _boxes()
+    face_colors = np.full(len(a.faces), -1, dtype=np.int64)
+    face_colors[:4] = 2
+    objects = [
+        ThreeMFObject("Terrain", a.vertices, a.faces, 1, face_colors),
+        ThreeMFObject("Buildings", b.vertices, b.faces, 0),
     ]
-    obj = root.find(f".//{{{CORE_NS}}}object")
-    assert obj.get("pindex") == "1"  # base/walls take the lowest band
+    data = write_3mf(objects, PALETTE, {"Title": "t & <test>"})
+    parts = read_3mf(data)
+    assert [p.name for p in parts] == ["Terrain", "Buildings"]
+    assert parts[0].color == "#166534" and parts[1].color == "#1D4ED8"
+    assert np.allclose(parts[0].vertices_mm, a.vertices, atol=1e-4)
+    assert np.array_equal(parts[0].faces, a.faces)
+    assert parts[0].face_colors[:4] == ["#78716C"] * 4
+    assert parts[0].face_colors[4:] == ["#166534"] * (len(a.faces) - 4)
+    assert parts[1].face_colors == ["#1D4ED8"] * len(b.faces)
+    for p in parts:
+        m = trimesh.Trimesh(p.vertices_mm, p.faces, process=False)
+        assert m.is_watertight and m.volume > 0
 
-    # Two unbounded bands is a user error, said plainly.
-    bad = {
-        "water_color": "#001489",
-        "bands": [
-            {"upto_m": None, "color": "#FFFFFF"},
-            {"upto_m": None, "color": "#000000"},
-        ],
-    }
-    with pytest.raises(RuntimeError, match="highest color band"):
-        _write_colored_3mf(str(tmp_path / "bad.3mf"), dem2, None, solid, bad)
+
+def test_negative_and_tiny_coordinates_survive():
+    v = np.array([[-1.23456, 0.00004, 123.45678], [0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    f = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]])
+    parts = read_3mf(write_3mf([ThreeMFObject("x", v, f, 0)], ["#000000"]))
+    assert np.allclose(parts[0].vertices_mm, np.round(v, 4), atol=1e-9)
 
 
-def test_writer_rejects_bad_input(tmp_path):
-    solid, face_cls = _solid_with_classes()
-    out = str(tmp_path / "bad.3mf")
+def test_rejects_malformed_input():
+    a, _ = _boxes()
     with pytest.raises(ValueError, match="hex"):
-        write_3mf(out, solid.vertices, solid.faces, face_cls, ["blue"], 0)
-    with pytest.raises(ValueError, match="length"):
-        write_3mf(out, solid.vertices, solid.faces, face_cls[:-1], PALETTE, 2)
+        write_3mf([ThreeMFObject("a", a.vertices, a.faces, 0)], ["blue"])
+    with pytest.raises(ValueError, match="palette"):
+        write_3mf([ThreeMFObject("a", a.vertices, a.faces, 3)], PALETTE)
+    with pytest.raises(ValueError, match="one color per face"):
+        write_3mf(
+            [ThreeMFObject("a", a.vertices, a.faces, 0, np.zeros(3, dtype=int))],
+            PALETTE,
+        )
+    with pytest.raises(ValueError, match="at least one part"):
+        write_3mf([], PALETTE)
+
+
+def test_parts_are_one_assembled_object_named_for_bambu_studio():
+    # F-54: one build item (an assembly of the parts as components), and
+    # Bambu Studio's model_settings.config naming each part and giving it
+    # the filament of its color. <object id> is the assembly's id, <part id>
+    # a component's objectid (bbs_3mf.cpp, checked 2026-12-11).
+    a, b = _boxes()
+    objects = [
+        ThreeMFObject("Terrain", a.vertices, a.faces, 1),
+        ThreeMFObject("Water & Co", b.vertices, b.faces, 0),
+    ]
+    data = write_3mf(objects, PALETTE, name="Topo Maps model")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        model = ElementTree.fromstring(z.read("3D/3dmodel.model"))
+        config = ElementTree.fromstring(z.read("Metadata/model_settings.config"))
+        types = z.read("[Content_Types].xml").decode()
+    ns = {"c": CORE_NS}
+    items = model.findall("c:build/c:item", ns)
+    assert len(items) == 1
+    assembly = model.find(f"c:resources/c:object[@id='{items[0].get('objectid')}']", ns)
+    assert assembly.get("name") == "Topo Maps model"
+    component_ids = [c.get("objectid") for c in assembly.findall(".//c:component", ns)]
+    assert component_ids == ["2", "3"]
+
+    obj = config.find("object")
+    assert obj.get("id") == assembly.get("id")
+    assert obj.find("metadata[@key='name']").get("value") == "Topo Maps model"
+    parts = obj.findall("part")
+    assert [p.get("id") for p in parts] == component_ids
+    assert [p.find("metadata[@key='name']").get("value") for p in parts] == [
+        "Terrain",
+        "Water & Co",
+    ]
+    assert [p.find("metadata[@key='extruder']").get("value") for p in parts] == [
+        "2",
+        "1",
+    ]
+    assert 'Extension="config"' in types
+    # The parts still read back as meshes; the assembly is skipped.
+    assert [p.name for p in read_3mf(data)] == ["Terrain", "Water & Co"]

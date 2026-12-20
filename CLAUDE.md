@@ -5,7 +5,7 @@
 
 ## Project
 
-- **Name:** TOPO2STL (topographic-maps)
+- **Name:** Topo Maps (topographic-maps; TOPO2STL until 2026-12-11)
 - **Purpose:** Draw or upload an area, pull a DEM (+ optional OSM roads), and export a
   3D-printable terrain STL. Runs locally for the author.
 - **Profile:** app · **Stack:** React (frontend) + FastAPI (backend)

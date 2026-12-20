@@ -1,5 +1,5 @@
 {
-  "name": "terrain-stl-frontend",
+  "name": "topo2stl-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -13,7 +13,8 @@
     "leaflet": "^1.9.4",
     "leaflet-draw": "^1.0.4",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "three": "0.171.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

@@ -1,0 +1,134 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--panel-width) 1fr;
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-surface);
+  border-right: var(--border-width) solid var(--color-border);
+}
+
+.sections {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.generate {
+  height: 40px;
+  font-size: var(--text-md);
+}
+
+.notice {
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.notice[data-tone="error"] {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.notice[data-tone="ok"] {
+  background: var(--color-pine-soft);
+  color: var(--color-pine);
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.progressBar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--color-accent);
+  transition: width var(--motion);
+}
+
+.progressText {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stageLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.stageLayer[hidden] {
+  display: none;
+}
+
+.mapHint {
+  position: absolute;
+  left: 60px;
+  bottom: var(--space-6);
+  z-index: 500;
+  max-width: 360px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.mapHint strong {
+  color: var(--color-text);
+}
+
+@media (max-width: 900px) {
+  .body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 46vh;
+  }
+
+  .panel {
+    order: 2;
+    border-right: none;
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .stage {
+    order: 1;
+  }
+}

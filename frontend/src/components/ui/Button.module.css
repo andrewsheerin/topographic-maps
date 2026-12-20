@@ -1,38 +1,66 @@
 .btn {
-  width: 100%;
-  padding: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-button-bg);
+  border: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface);
   color: var(--color-text);
-  font-family: var(--font-body);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--motion),
+    border-color var(--motion),
+    color var(--motion);
 }
 
-.btn:hover {
-  border-color: var(--color-accent-hover);
-}
-
-.primary {
-  background: var(--color-accent-soft);
-  border-color: var(--color-accent-strong);
+.btn:hover:not(:disabled) {
+  background: var(--color-hover);
 }
 
 .btn:disabled {
-  opacity: 0.45;
-  background: var(--color-surface-soft);
-  border-color: var(--color-border-disabled);
-  color: var(--color-text-disabled);
   cursor: not-allowed;
-  box-shadow: none;
+  opacity: 0.5;
 }
 
-.primary:disabled {
-  background: var(--color-surface-soft);
-  border-color: var(--color-border-disabled);
+.primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
-.btn:disabled:hover {
-  border-color: var(--color-border-disabled);
+.primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-muted);
+}
+
+.ghost:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.danger {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+  background: transparent;
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--color-danger-soft);
+}
+
+.sm {
+  height: 26px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
 }
