@@ -74,6 +74,12 @@ class Model:
     created: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
+    # The cell grid the parts were built from (not in the summary): which
+    # part each cell joined, which cells print, and the building index per
+    # cell. For pictures and checks (scripts/parts_picture.py).
+    cell_class: np.ndarray | None = None
+    cell_ok: np.ndarray | None = None
+    building_cells: np.ndarray | None = None
 
     def part(self, key: str) -> Part | None:
         return next((p for p in self.parts if p.key == key), None)
@@ -275,6 +281,9 @@ def build_model(
         attribution=attribution,
         counts=dict(fg.counts),
         settings=settings,
+        cell_class=fg.cell_class,
+        cell_ok=fg.cell_ok,
+        building_cells=fg.building_cells,
     )
 
 

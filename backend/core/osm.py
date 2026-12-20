@@ -16,9 +16,11 @@ import time
 from dataclasses import dataclass, field
 
 import requests
+from shapely.errors import GEOSException
 from shapely.geometry import LineString, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, unary_union
+from shapely.validation import make_valid
 
 import constants
 from core.cache import cache_key, cached
@@ -200,9 +202,18 @@ def _way_polygon(el: dict) -> BaseGeometry | None:
     return poly if poly.is_valid else poly.buffer(0)
 
 
+def _rings_area(lines: list[LineString]) -> BaseGeometry:
+    """The area enclosed by a set of ways: the lines noded where they cross
+    (OSM rings can self-touch or cross; relation 19085227 on Cape Cod broke
+    the union, F-71), polygonized, each piece made valid, then merged."""
+    return unary_union([make_valid(p) for p in polygonize(unary_union(lines))])
+
+
 def _relation_polygon(el: dict) -> BaseGeometry | None:
     """A multipolygon relation -> (Multi)Polygon: polygonize the outer member
-    ways and subtract the inner ones (islands and courtyards stay out)."""
+    ways and subtract the inner ones (islands and courtyards stay out). A
+    relation GEOS still can't resolve is dropped, with a line in the log,
+    rather than failing the whole generation."""
     outers, inners = [], []
     for m in el.get("members", []):
         pts = [(p["lon"], p["lat"]) for p in m.get("geometry", [])]
@@ -211,12 +222,15 @@ def _relation_polygon(el: dict) -> BaseGeometry | None:
         (inners if m.get("role") == "inner" else outers).append(LineString(pts))
     if not outers:
         return None
-    outer = unary_union(list(polygonize(outers)))
-    if outer.is_empty:
+    try:
+        outer = _rings_area(outers)
+        if outer.is_empty:
+            return None
+        if inners:
+            outer = outer.difference(_rings_area(inners))
+    except GEOSException as e:
+        print(f"OSM relation {el.get('id')} skipped: its rings are invalid ({e})")
         return None
-    if inners:
-        holes = unary_union(list(polygonize(inners)))
-        outer = outer.difference(holes)
     return None if outer.is_empty else outer
 
 
