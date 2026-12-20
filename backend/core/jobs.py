@@ -2,8 +2,11 @@
 progress, holding the finished Model for the viewer and the exports.
 
 The smallest thing that gives a progress bar and lets the viewer and the
-export work from the same geometry. A handful of recent jobs is kept in
-memory; older ones are dropped."""
+export work from the same geometry. Only the newest jobs are kept: a
+finished Model holds its parts' meshes and their caches, hundreds of
+megabytes to a gigabyte for a town or Cape Cod at 10 m, and the UI only ever
+reads the latest job, so the one being viewed and the one being built are
+enough (F-70: six kept models reached several gigabytes)."""
 
 import threading
 import time
@@ -16,7 +19,7 @@ from core import pipeline
 from core.model import Model
 from models.schemas import GenerateRequest
 
-MAX_JOBS = 6
+MAX_JOBS = 2
 
 
 @dataclass
