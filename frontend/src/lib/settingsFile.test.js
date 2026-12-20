@@ -27,7 +27,13 @@ function capeSettings() {
   return {
     ...s,
     sizing: { ...s.sizing, targetMaxMm: '235', zScale: '15' },
-    layers: { ...s.layers, water: { ...s.layers.water, ocean: 'fill', rim: false } },
+    layers: {
+      ...s.layers,
+      water: { ...s.layers.water, ocean: 'fill', rim: false },
+      parks: { enabled: true, woods: true, recess: '0.4' },
+      // One typed, one off, two on Auto (F-73).
+      cleanup: { minPatch: '4', minPond: 'auto', minStrip: '0', fillGap: 'auto' },
+    },
   };
 }
 
@@ -60,6 +66,23 @@ test('an older file takes the defaults for settings it lacks', () => {
   assert.deepEqual(loaded.settings.layers.roads, DEFAULT_SETTINGS.layers.roads);
   assert.deepEqual(loaded.colors, DEFAULT_COLORS);
   assert.deepEqual(loaded.areaSource, { label: 'Loaded area' });
+});
+
+test('a file from before the woods and small-feature controls loads with woods off and Auto everywhere', () => {
+  const old = {
+    app: 'Topo Maps',
+    version: 1,
+    area: AREA,
+    settings: { layers: { parks: { enabled: true, recess: '0.3' } } },
+  };
+  const loaded = parseSettingsFile(JSON.stringify(old));
+  assert.deepEqual(loaded.settings.layers.parks, { enabled: true, woods: false, recess: '0.3' });
+  assert.deepEqual(loaded.settings.layers.cleanup, {
+    minPatch: 'auto',
+    minPond: 'auto',
+    minStrip: 'auto',
+    fillGap: 'auto',
+  });
 });
 
 test('merge keeps the defaults shape and drops unknown keys', () => {

@@ -166,6 +166,7 @@ def generate(req: GenerateRequest, progress=None) -> model_mod.Model:
         named_streams_only=bool(water and water["named_only"]),
         buildings=bool(buildings),
         parks=bool(parks),
+        woods=bool(parks and parks["woods"]),
     )
 
     # The ocean rim widens the footprint, so it is planned before the DEM
@@ -242,6 +243,7 @@ def generate(req: GenerateRequest, progress=None) -> model_mod.Model:
         parks,
         buildings,
         cell_ok,
+        cleanup=layers.cleanup.model_dump(),
     )
     timings["features_s"] = round(time.perf_counter() - t, 3)
 

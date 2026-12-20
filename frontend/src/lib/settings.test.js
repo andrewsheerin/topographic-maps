@@ -5,10 +5,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { extentMeters } from './geometry.js';
 import {
+  CLEANUP_RULE,
   DEFAULT_SETTINGS,
+  EXTRUSION_LINE_WIDTH_MM,
   ROAD_CLASSES,
   ROAD_PRESETS,
+  autoCleanup,
   buildGenerateRequest,
   reliefReadout,
   withRoadPreset,
@@ -58,6 +62,66 @@ test('the request carries the ocean mode and the defaults mirror the backend', (
   assert.equal(req.sizing.target_max_mm, 200);
   assert.equal(req.sizing.clean_edges, false);
   assert.equal(req.layers.roads.etch.unclassified.width_mm, 0.5);
+  assert.equal(req.layers.parks.woods, false);
+});
+
+const withSize = (mm) => ({ ...DEFAULT_SETTINGS, sizing: { ...DEFAULT_SETTINGS.sizing, targetMaxMm: String(mm) } });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 0.011, `${a} vs ${b}`);
+
+test('the auto thresholds scale with the print area and never fall below the floors', () => {
+  // The area's shape gives the short side; the print's area sets the minimums.
+  const ext = extentMeters(AREA);
+  const printArea = (long) => long * ((long * Math.min(ext.widthM, ext.heightM)) / ext.maxM);
+  const floor = (CLEANUP_RULE.patchLines * EXTRUSION_LINE_WIDTH_MM) ** 2; // 1.59 mm²
+  const at200 = autoCleanup(AREA, withSize(200));
+  near(at200.minPatch, printArea(200) / 12000);
+  near(at200.minPond, printArea(200) / 24000);
+  // Twice the side, four times the minimum.
+  near(autoCleanup(AREA, withSize(400)).minPatch, printArea(400) / 12000);
+  near(autoCleanup(AREA, withSize(400)).minPatch, 4 * at200.minPatch);
+  // A small print lands on the printability floor, three lines square.
+  const at100 = autoCleanup(AREA, withSize(100));
+  near(at100.minPatch, floor);
+  near(at100.minPond, floor);
+  // The strip is the narrowest road, the gap two walls; neither moves with the size.
+  assert.equal(at200.minStrip, 0.5);
+  assert.equal(at100.minStrip, 0.5);
+  near(at200.fillGap, 2 * EXTRUSION_LINE_WIDTH_MM);
+  // A coarse grid lifts the strip to one cell and the areas to a 2 x 2 block.
+  const coarse = { ...withSize(200), resolution: { auto: false, downsample: '20', upsample: '1' } };
+  const cell = 200 * 10 * 20 / ext.maxM; // ≈ 0.6 mm
+  near(autoCleanup(AREA, coarse).minStrip, cell);
+  assert.ok(autoCleanup(AREA, coarse).minPatch >= 4 * cell * cell - 0.011);
+  // No area: the floors alone.
+  assert.deepEqual(autoCleanup(null, DEFAULT_SETTINGS), {
+    minPatch: Math.round(floor * 100) / 100,
+    minPond: Math.round(floor * 100) / 100,
+    minStrip: 0.5,
+    fillGap: Math.round(2 * EXTRUSION_LINE_WIDTH_MM * 100) / 100,
+  });
+});
+
+test('a typed threshold wins over Auto and 0 turns a filter off', () => {
+  const auto = autoCleanup(AREA, DEFAULT_SETTINGS);
+  const req = buildGenerateRequest(AREA, DEFAULT_SETTINGS);
+  assert.deepEqual(req.layers.cleanup, {
+    min_patch_mm2: auto.minPatch,
+    min_pond_mm2: auto.minPond,
+    min_strip_mm: auto.minStrip,
+    fill_gap_mm: auto.fillGap,
+  });
+  const typed = {
+    ...DEFAULT_SETTINGS,
+    layers: {
+      ...DEFAULT_SETTINGS.layers,
+      cleanup: { minPatch: '4', minPond: 'auto', minStrip: '0', fillGap: '-1' },
+    },
+  };
+  const c = buildGenerateRequest(AREA, typed).layers.cleanup;
+  assert.equal(c.min_patch_mm2, 4);
+  assert.equal(c.min_pond_mm2, auto.minPond);
+  assert.equal(c.min_strip_mm, 0);
+  assert.equal(c.fill_gap_mm, 0); // never negative
 });
 
 const MODEL = {

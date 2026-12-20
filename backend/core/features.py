@@ -8,8 +8,11 @@ Two surfaces come out of this, both in metres on the vertex grid:
            vertex (deepest wins everywhere, D-2) — the terrain's top.
 Print millimetres convert to metres of elevation through the print scale and
 the vertical exaggeration: delta_m = mm / (scale_xy * z_scale * METERS_TO_MM).
-Masks are per vertex; the parts are assigned per cell in `assign_cells`."""
+Masks are per vertex; the parts are assigned per cell in `assign_cells`.
+Green patches and inland water bodies too small to print well are cleaned
+up on the cell grid first (F-73, core.cleanup) and go back to terrain."""
 
+import math
 from dataclasses import dataclass, field
 
 import geopandas as gpd
@@ -19,6 +22,7 @@ from rasterio.transform import Affine
 from shapely.geometry.base import BaseGeometry
 
 import constants
+from core.cleanup import cells_touching, clean_mask, vertices_inside
 from core.dem import Grid
 from core.osm import Building, OsmFeatures
 from core.rim import rim_vertices
@@ -76,6 +80,42 @@ def feature_width_floor_mm(px_m: float, scale_xy: float) -> float:
     cell at print scale, or one extrusion line, whichever is larger."""
     cell_mm = px_m * scale_xy * METERS_TO_MM
     return max(cell_mm, constants.EXTRUSION_LINE_WIDTH_MM)
+
+
+@dataclass
+class CleanupCells:
+    """The small-feature thresholds (F-73) for one print, in grid cells:
+    areas as cell counts, widths as whole cells (k = ceil(mm / cell_mm), so
+    a piece of k - 1 cells is narrower than the width and one of k cells is
+    at least it). All zero: no cleanup."""
+
+    patch_cells: float = 0.0
+    pond_cells: float = 0.0
+    strip_k: int = 0
+    gap_k: int = 0
+
+
+def cleanup_in_cells(
+    cleanup: dict | None, px_m: float, scale_xy: float
+) -> CleanupCells:
+    """The request's cleanup values (print mm, 0 = off) in cells of this grid."""
+    if not cleanup:
+        return CleanupCells()
+    cell_mm = px_m * scale_xy * METERS_TO_MM
+
+    def area_cells(mm2) -> float:
+        return finite_nonneg(mm2, cap=1e9) / cell_mm**2
+
+    def width_cells(mm) -> int:
+        mm = finite_nonneg(mm, cap=constants.CARVE_WIDTH_CAP_MM)
+        return math.ceil(mm / cell_mm - 1e-9) if mm > 0 else 0
+
+    return CleanupCells(
+        patch_cells=area_cells(cleanup.get("min_patch_mm2")),
+        pond_cells=area_cells(cleanup.get("min_pond_mm2")),
+        strip_k=width_cells(cleanup.get("min_strip_mm")),
+        gap_k=width_cells(cleanup.get("fill_gap_mm")),
+    )
 
 
 # --- Reprojection helpers -----------------------------------------------------
@@ -158,14 +198,23 @@ def flatten_sea(dem: np.ndarray, sea_level_m: float) -> tuple[np.ndarray, np.nda
 
 
 def flatten_lakes(
-    dem: np.ndarray, transform: Affine, lake_polys
-) -> tuple[np.ndarray, np.ndarray]:
+    dem: np.ndarray,
+    transform: Affine,
+    lake_polys,
+    min_cells: float = 0.0,
+    strip_k: int = 0,
+    cell_ok: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict]:
     """Each lake polygon becomes its own plane at the WATER_LEVEL_PERCENTILE
     of the DEM inside it (F-22): COP30 is noisy over open water, and lakes at
-    different elevations must not share a level. Returns (z_flat, lake_mask)."""
+    different elevations must not share a level. Then the cleanup (F-73) on
+    the cells the lakes would print: pieces under `min_cells`, and pieces
+    narrower than `strip_k` cells that are also under `min_cells`, go back
+    to the terrain. Returns (z_flat, lake_mask, counts) with the number of
+    water bodies kept and dropped."""
     out = dem.copy()
-    lake_mask = np.zeros(dem.shape, dtype=bool)
-    for geom in lake_polys:
+    lake_id = np.full(dem.shape, -1, dtype=np.int32)
+    for i, geom in enumerate(lake_polys):
         if geom is None or geom.is_empty:
             continue
         mask = _vertex_mask([geom], dem.shape, transform) & np.isfinite(dem)
@@ -173,8 +222,20 @@ def flatten_lakes(
             continue
         plane_m = float(np.percentile(dem[mask], constants.WATER_LEVEL_PERCENTILE))
         out[mask] = np.float32(plane_m)
-        lake_mask |= mask
-    return out, lake_mask
+        lake_id[mask] = i
+    lake_mask = lake_id >= 0
+    n_bodies = len(np.unique(lake_id[lake_mask]))
+    if lake_mask.any() and (min_cells > 0 or strip_k > 1):
+        cells = cells_touching(lake_mask)
+        if cell_ok is not None:
+            cells &= cell_ok
+        cells, _ = clean_mask(cells, min_cells, strip_k, 0)
+        keep = lake_mask & vertices_inside(cells)
+        dropped = lake_mask & ~keep
+        out[dropped] = dem[dropped]
+        lake_mask = keep
+    n_kept = len(np.unique(lake_id[lake_mask]))
+    return out, lake_mask, {"ponds_kept": n_kept, "ponds_dropped": n_bodies - n_kept}
 
 
 def stream_depth_field(
@@ -375,8 +436,7 @@ def assign_cells(cell_ok: np.ndarray, vmasks: dict[str, np.ndarray]) -> np.ndarr
         m = vmasks.get(key)
         if m is None or not m.any():
             continue
-        any_corner = m[:-1, :-1] | m[:-1, 1:] | m[1:, :-1] | m[1:, 1:]
-        cls[any_corner & cell_ok] = order[key]
+        cls[cells_touching(m) & cell_ok] = order[key]
     cls[~cell_ok] = LAND
     return resolve_part_pinches(cls, cell_ok)
 
@@ -391,16 +451,19 @@ def build_feature_grid(
     parks: dict | None,
     buildings: dict | None,
     cell_ok: np.ndarray,
+    cleanup: dict | None = None,
 ) -> FeatureGrid:
     """All layers on the grid. Each `water`/`roads`/`parks`/`buildings`
     argument is the resolved request dict for that layer, or None when the
-    layer is off."""
+    layer is off; `cleanup` is the small-feature thresholds in print mm
+    (F-73), or None for no cleanup."""
     dem = grid.dem
     H, W = dem.shape
     z_flat = dem.copy()
     depth = np.zeros((H, W), dtype=np.float32)
     vmasks: dict[str, np.ndarray] = {}
     counts: dict = {}
+    cc = cleanup_in_cells(cleanup, grid.px_m, scale_xy)
 
     water_mask = np.zeros((H, W), dtype=bool)
     if water:
@@ -417,9 +480,17 @@ def build_feature_grid(
             protect |= sea
         if water.get("lakes"):
             lakes_utm = areas_to_utm(osm.lakes, grid.epsg, grid.poly_utm)
-            z_flat, lake_mask = flatten_lakes(z_flat, grid.transform, list(lakes_utm))
+            z_flat, lake_mask, lake_counts = flatten_lakes(
+                z_flat,
+                grid.transform,
+                list(lakes_utm),
+                cc.pond_cells,
+                cc.strip_k,
+                cell_ok,
+            )
             protect |= lake_mask
             counts["lakes"] = int(len(lakes_utm))
+            counts.update(lake_counts)
         depth[protect] = np.float32(recess_m)
         water_mask |= protect
         if water.get("streams"):
@@ -450,11 +521,18 @@ def build_feature_grid(
 
     if parks:
         parks_utm = areas_to_utm(osm.parks, grid.epsg, grid.poly_utm)
-        park_mask = (
+        inside = (
             _vertex_mask(list(parks_utm), (H, W), grid.transform, all_touched=False)
             & np.isfinite(z_flat)
             & ~water_mask
         )
+        # The cleanup works on the cells that would print (F-73); the carve
+        # then covers the vertices inside the kept cells, which the
+        # any-corner rule turns back into exactly those cells.
+        park_cells, park_counts = clean_mask(
+            cells_touching(inside) & cell_ok, cc.patch_cells, cc.strip_k, cc.gap_k
+        )
+        park_mask = vertices_inside(park_cells) & np.isfinite(z_flat) & ~water_mask
         recess_m = mm_to_m(
             finite_nonneg(parks.get("recess_mm"), cap=constants.CARVE_DEPTH_CAP_MM),
             scale_xy,
@@ -463,6 +541,8 @@ def build_feature_grid(
         np.maximum(depth, park_mask * np.float32(recess_m), out=depth)
         vmasks["parks"] = park_mask
         counts["parks"] = int(len(parks_utm))
+        counts["green_patches"] = park_counts["pieces"]
+        counts["green_patches_kept"] = park_counts["pieces_kept"]
 
     depth[~np.isfinite(z_flat)] = 0.0
     z_carved = z_flat - depth
