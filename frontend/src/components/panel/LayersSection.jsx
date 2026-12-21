@@ -11,6 +11,39 @@ const OCEAN_MODES = [
   { value: 'cut', label: 'Cut away', title: 'Ocean is left out; the print follows the coast' },
 ];
 
+// The small-feature thresholds (F-73): each shows when the layer it acts on
+// is on. `needs` reads the layers.
+const CLEANUP_FIELDS = [
+  {
+    key: 'minPatch',
+    label: 'Smallest green patch',
+    unit: 'mm²',
+    title: 'Green patches under this area go back to terrain',
+    needs: (l) => l.parks.enabled,
+  },
+  {
+    key: 'minPond',
+    label: 'Smallest pond',
+    unit: 'mm²',
+    title: 'Lakes and ponds under this area go back to terrain; the sea is never touched',
+    needs: (l) => l.water.enabled && l.water.lakes,
+  },
+  {
+    key: 'minStrip',
+    label: 'Thinnest strip',
+    unit: 'mm',
+    title: 'A piece narrower than this goes only when it is also under its area minimum, so a long barrier beach stays and a short sliver goes',
+    needs: (l) => l.parks.enabled || (l.water.enabled && l.water.lakes),
+  },
+  {
+    key: 'fillGap',
+    label: 'Fill gaps under',
+    unit: 'mm',
+    title: 'Gaps narrower than this between green patches are filled',
+    needs: (l) => l.parks.enabled,
+  },
+];
+
 function Num({ id, value, onChange, step = '0.1', min = '0', disabled = false }) {
   return (
     <input
@@ -37,10 +70,11 @@ function activePreset(classes) {
  * Which OpenStreetMap features join the print, each as its own part, and
  * their print-millimeter dimensions. Off means no fetch for that layer.
  * `isRect`: the area is a drawn rectangle, which gets the ocean's Fill /
- * Cut away choice instead of the outer rim.
+ * Cut away choice instead of the outer rim. `cleanupAuto`: the thresholds
+ * the Auto rule gives for the current area and print (settings.js).
  */
-export default function LayersSection({ layers, isRect, onLayer, onRoadClass, onRoadPreset, widthFloorMm }) {
-  const { water, roads, buildings, parks } = layers;
+export default function LayersSection({ layers, isRect, cleanupAuto, onLayer, onRoadClass, onRoadPreset, widthFloorMm }) {
+  const { water, roads, buildings, parks, cleanup } = layers;
   const on = [water.enabled && 'water', roads.enabled && 'roads', buildings.enabled && 'buildings', parks.enabled && 'parks']
     .filter(Boolean)
     .join(', ');
@@ -193,18 +227,62 @@ export default function LayersSection({ layers, isRect, onLayer, onRoadClass, on
         <Switch
           id="layer-parks"
           label="Parks and green space"
-          hint="Parks, woods, golf courses, cemeteries — recessed and filled flush"
+          hint="Parks, nature reserves and protected land, golf courses, cemeteries — recessed and filled flush"
           checked={parks.enabled}
           onChange={(v) => onLayer('parks', 'enabled', v)}
         />
         {parks.enabled && (
           <div className={styles.options}>
+            <div className={styles.checks}>
+              <label title="Forests and woods as OpenStreetMap traces them, in scattered pieces wherever someone drew trees">
+                <input type="checkbox" checked={parks.woods} onChange={(e) => onLayer('parks', 'woods', e.target.checked)} /> Woods
+              </label>
+            </div>
             <Field label="Recess" htmlFor="parkRecess" unit="mm" inline>
               <Num id="parkRecess" value={parks.recess} onChange={(v) => onLayer('parks', 'recess', v)} />
             </Field>
           </div>
         )}
       </div>
+
+      {CLEANUP_FIELDS.some((f) => f.needs(layers)) && (
+        <div className={styles.layer} data-on="true">
+          <div className={styles.groupHead}>
+            <span className={styles.groupLabel}>Small features</span>
+            <span className={styles.hint}>
+              Patches, ponds and strips too small to print well go back to terrain. Auto sets each from the print size; type a value instead, or 0 to turn one off.
+            </span>
+          </div>
+          <div className={styles.options}>
+            {CLEANUP_FIELDS.filter((f) => f.needs(layers)).map((f) => {
+              const isAuto = cleanup[f.key] === 'auto';
+              const autoValue = cleanupAuto ? String(cleanupAuto[f.key]) : '';
+              return (
+                <div key={f.key} className={styles.cleanRow} title={f.title}>
+                  <label className={styles.cleanLabel} htmlFor={`clean-${f.key}`}>{f.label}</label>
+                  <label className={styles.autoCheck}>
+                    <input
+                      type="checkbox"
+                      checked={isAuto}
+                      onChange={(e) => onLayer('cleanup', f.key, e.target.checked ? 'auto' : autoValue)}
+                    />
+                    Auto
+                  </label>
+                  <div className={styles.cleanControl}>
+                    <Num id={`clean-${f.key}`} value={isAuto ? autoValue : cleanup[f.key]} disabled={isAuto} onChange={(v) => onLayer('cleanup', f.key, v)} />
+                    <span className={styles.unit}>{f.unit}</span>
+                  </div>
+                </div>
+              );
+            })}
+            <div className={styles.checks}>
+              <label title="A park or pond with a name in OpenStreetMap stays whenever it is at least three extrusion lines square (1.59 mm²), even under the minimums above">
+                <input type="checkbox" checked={cleanup.keepNamed !== false} onChange={(e) => onLayer('cleanup', 'keepNamed', e.target.checked)} /> Keep named features
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
     </Section>
   );
 }

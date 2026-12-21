@@ -5,10 +5,11 @@ Fetched in WGS84 (EPSG:4326); reprojection to UTM is explicit in
 core.features. Responses are cached for a week (core.cache) so repeated runs
 on the same area don't hit the public servers again.
 
-Tag selections live in constants (water/waterway/green space: user spec and
-PROPOSED decisions). Buildings: `building=*` ways and multipolygon relations,
-height from `height`, then `building:levels` x BUILDING_LEVEL_HEIGHT_M, then
-BUILDING_DEFAULT_HEIGHT_M (D-9)."""
+Tag selections live in constants (water/waterway: user spec; green space:
+Andrew's 2026-12-20 call, D-10, with woods as an option, F-72). Buildings:
+`building=*` ways and multipolygon relations, height from `height`, then
+`building:levels` x BUILDING_LEVEL_HEIGHT_M, then BUILDING_DEFAULT_HEIGHT_M
+(D-9)."""
 
 import json
 import re
@@ -40,6 +41,12 @@ class OsmFeatures:
     streams: list[tuple[str, LineString]] = field(default_factory=list)
     buildings: list[Building] = field(default_factory=list)
     parks: list[BaseGeometry] = field(default_factory=list)
+    # The `name` tag of each lake and park, in the same order (None when
+    # untagged): named features survive the small-feature cleanup at the
+    # printability floor (F-76). Callers may leave these shorter than the
+    # geometry lists; the rest count as unnamed.
+    lake_names: list[str | None] = field(default_factory=list)
+    park_names: list[str | None] = field(default_factory=list)
 
 
 @dataclass
@@ -50,6 +57,7 @@ class OsmRequest:
     named_streams_only: bool = True
     buildings: bool = False
     parks: bool = False
+    woods: bool = False  # with parks: landuse=forest and natural=wood too (F-72)
 
     @property
     def wants_anything(self) -> bool:
@@ -159,11 +167,14 @@ def build_query(area_wgs84: BaseGeometry, want: OsmRequest) -> str:
         blocks.append(f'way["building"]["building"!="no"]{poly};')
         blocks.append(f'relation["building"]["type"="multipolygon"]{poly};')
     if want.parks:
-        for key, values in constants.GREEN_SPACE_TAGS.items():
+        for key, values in _green_tags(want.woods):
             vals = "|".join(values)
             blocks.append(f'way["{key}"~"^({vals})$"]{poly};')
+            # Parks and protected areas are `type=boundary` relations as
+            # often as multipolygons (the Cape Cod National Seashore, F-72).
             blocks.append(
-                f'relation["{key}"~"^({vals})$"]["type"="multipolygon"]{poly};'
+                f'relation["{key}"~"^({vals})$"]'
+                f'["type"~"^(multipolygon|boundary)$"]{poly};'
             )
     body = "\n  ".join(blocks)
     return (
@@ -277,10 +288,31 @@ def _is_still_water(tags: dict) -> bool:
     return tags.get("water") in (None, *constants.WATER_POLYGON_VALUES)
 
 
-def _is_green(tags: dict) -> bool:
-    return any(
-        tags.get(key) in values for key, values in constants.GREEN_SPACE_TAGS.items()
-    )
+def _green_tags(woods: bool) -> list[tuple[str, tuple[str, ...]]]:
+    """The (key, values) pairs that count as green: the green-space set, and
+    the woods set when the Woods checkbox is on (F-72)."""
+    pairs = list(constants.GREEN_SPACE_TAGS.items())
+    if woods:
+        pairs += list(constants.WOODS_TAGS.items())
+    return pairs
+
+
+_PROTECT_CLASS_RE = re.compile(r"\s*(\d+)")
+
+
+def _protects_nature(tags: dict) -> bool:
+    """A feature whose `protect_class` says it protects something other than
+    nature (a water supply, a fishery, a military or political interest) is
+    never green, whatever else it is tagged (F-72). No class, or one that
+    isn't a number, counts as nature."""
+    m = _PROTECT_CLASS_RE.match(str(tags.get("protect_class", "")))
+    return m is None or int(m.group(1)) <= constants.PROTECT_CLASS_NATURE_MAX
+
+
+def _is_green(tags: dict, woods: bool = False) -> bool:
+    if not _protects_nature(tags):
+        return False
+    return any(tags.get(key) in values for key, values in _green_tags(woods))
 
 
 def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
@@ -308,6 +340,7 @@ def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
             geom = _area_geometry(el)
             if geom is not None:
                 out.lakes.append(geom)
+                out.lake_names.append(tags.get("name") or None)
             continue
         if want.buildings and tags.get("building") and tags.get("building") != "no":
             geom = _area_geometry(el)
@@ -315,8 +348,9 @@ def parse_elements(elements: list[dict], want: OsmRequest) -> OsmFeatures:
                 height_m, source = parse_height_m(tags)
                 out.buildings.append(Building(geom, height_m, source))
             continue
-        if want.parks and _is_green(tags):
+        if want.parks and _is_green(tags, want.woods):
             geom = _area_geometry(el)
             if geom is not None:
                 out.parks.append(geom)
+                out.park_names.append(tags.get("name") or None)
     return out

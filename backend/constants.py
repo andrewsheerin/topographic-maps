@@ -118,26 +118,79 @@ WATER_POLYGON_VALUES = ("lake", "reservoir", "pond")  # natural=water + water=â€
 RESERVOIR_LANDUSE_VALUES = ("reservoir",)
 WATERWAY_VALUES = ("river", "stream", "brook")  # waterway=â€¦
 
-# --- Parks / green space (F-45, PROPOSED D-10) ---------------------------
+# --- Parks / green space (F-45, F-72; D-10) -------------------------------
 
-# OSM tags that count as green space for the parks part. A print-design
-# choice, not science; the author may trim or extend the set.
+# OSM tags that count as green space for the parks part: parks, nature
+# reserves and protected areas, golf courses, recreation grounds, village
+# greens, cemeteries, grass and meadow. Andrew's call, 2026-12-20 (D-10):
+# green means parks and protected open space. `boundary=*` features are
+# `type=boundary` relations as often as multipolygons (the Cape Cod National
+# Seashore is one), so core.osm fetches both kinds.
 GREEN_SPACE_TAGS = {
     "leisure": ("park", "garden", "nature_reserve", "golf_course"),
-    "landuse": (
-        "grass",
-        "forest",
-        "meadow",
-        "recreation_ground",
-        "village_green",
-        "cemetery",
-    ),
+    "landuse": ("grass", "meadow", "recreation_ground", "village_green", "cemetery"),
+    "boundary": ("protected_area", "national_park"),
+}
+
+# Woods, behind the Parks layer's Woods checkbox, off by default (Andrew
+# 2026-12-20): OSM maps woods in scattered traced pieces, so on Cape Cod
+# they painted hundreds of patches wherever someone had traced trees while
+# the real open space printed in pieces.
+WOODS_TAGS = {
+    "landuse": ("forest",),
     "natural": ("wood",),
 }
+
+# A protected area counts when its `protect_class` protects nature (OSM's
+# classes 1 to 7: strict reserves, national parks, natural monuments,
+# habitat management, protected landscapes, sustainable use, nature
+# features) or says nothing, which most do. Classes 11 to 19 protect a
+# resource (a water supply, fishing, hunting, soil), 21 to 29 a social or
+# political interest (community, culture, military, historic) and 97 to 99
+# something else: regulatory zones that can cover a whole town, not open
+# land. In the Cape Cod rectangle this leaves out two well sites and one
+# town field (F-72, 2026-12-20).
+PROTECT_CLASS_NATURE_MAX = 7
 
 # Green-space recess into the terrain, print mm; the parks part fills it
 # flush. PROPOSED (D-10): two layers at 0.2 mm.
 PARK_RECESS_MM = 0.4
+
+# --- Small-feature cleanup (F-73) -----------------------------------------
+
+# Green patches and inland water bodies too small to print well go back to
+# terrain before the parts are built (core.cleanup). The thresholds are
+# print millimetres, so they hold for any place and print size (Andrew
+# 2026-12-20). The UI's Auto values come from the rule below, mirrored in
+# `frontend/src/lib/settings.js` (autoCleanup); a request carries numbers,
+# and 0 turns a filter off. The backend's own defaults are the floors.
+#
+# Area minimums: a patch or pond must print at least CLEANUP_PATCH_LINES
+# extrusion lines across (two walls and one line between them), at least
+# CLEANUP_MIN_CELLS grid cells (a 2 x 2 block; smaller shapes are noise at
+# that grid), and at least this fraction of the print's area, so a map of a
+# large extent drops the same share of its small features whatever its
+# print size. The fractions reproduce the 4 mm2 and 2 mm2 Andrew agreed for
+# the Cape Cod slab (about 205 x 235 mm, 2026-12-20); ponds keep the lower
+# minimum because kettle ponds are the Cape's character.
+CLEANUP_PATCH_LINES = 3
+CLEANUP_MIN_CELLS = 4
+CLEANUP_PATCH_AREA_FRACTION = 1 / 12000
+CLEANUP_POND_AREA_FRACTION = 1 / 24000
+CLEANUP_AREA_FLOOR_MM2 = (CLEANUP_PATCH_LINES * EXTRUSION_LINE_WIDTH_MM) ** 2
+
+# A piece narrower than the strip width is dropped only when it is also
+# under the area minimum: long thin features (barrier beaches, spits, river
+# corridors) stay, short slivers and ragged edges go. The width is what the
+# printer can make: the narrowest road the app prints, never under one
+# extrusion line or one grid cell (Andrew 2026-12-20, via hq).
+CLEANUP_STRIP_MM = min(ROAD_WIDTHS_MM.values())
+
+# Gaps between green patches narrower than this are filled: a strip of
+# terrain between two patches narrower than two walls can't print cleanly
+# either, and filling erases nothing (Andrew 2026-12-20: about 1 mm).
+CLEANUP_GAP_LINES = 2
+CLEANUP_GAP_MM = CLEANUP_GAP_LINES * EXTRUSION_LINE_WIDTH_MM
 
 # --- Buildings (F-46, PROPOSED D-9) --------------------------------------
 

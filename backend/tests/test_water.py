@@ -54,7 +54,8 @@ def test_mm_to_m_conversion():
 
 def test_each_lake_flattens_to_its_own_plane():
     dem = _dem_with_two_lakes()
-    z_flat, mask = flatten_lakes(dem, TRANSFORM, [LAKE1_BOX, LAKE2_BOX])
+    z_flat, mask, counts = flatten_lakes(dem, TRANSFORM, [LAKE1_BOX, LAKE2_BOX])
+    assert counts == {"ponds_kept": 2, "ponds_dropped": 0}
     lake1, lake2 = z_flat[2:7, 2:7], z_flat[12:17, 12:17]
     assert np.all(lake1 == lake1[0, 0]) and np.all(lake2 == lake2[0, 0])
     assert lake1[0, 0] == np.float32(np.percentile(dem[2:7, 2:7], 10))
@@ -67,7 +68,7 @@ def test_each_lake_flattens_to_its_own_plane():
 
 def test_stream_carves_outside_but_not_through_a_lake():
     dem = _dem_with_two_lakes()
-    z_flat, lake_mask = flatten_lakes(dem, TRANSFORM, [LAKE1_BOX])
+    z_flat, lake_mask, _ = flatten_lakes(dem, TRANSFORM, [LAKE1_BOX])
     streams = stream_gdf([("stream", LineString([(0.0, 155.0), (200.0, 155.0)]))])
     depth, color_mask = stream_depth_field(
         z_flat, TRANSFORM, streams, SCALE_XY, Z_SCALE, {"stream": 1.0}, 0.4, lake_mask

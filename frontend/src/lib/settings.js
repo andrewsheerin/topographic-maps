@@ -43,6 +43,22 @@ export const ROAD_PRESETS = {
   major: ['motorway', 'trunk', 'primary', 'secondary'],
 };
 
+// The small-feature cleanup's Auto rule (F-73), mirroring the CLEANUP_*
+// constants in backend/constants.py, which give the reasoning. A patch or
+// pond must print at least `patchLines` extrusion lines across, at least a
+// `minCells` block of grid cells, and at least this fraction of the print's
+// area; a thin piece goes only when it is also under that minimum, and the
+// strip width is the narrowest road the printer makes; gaps under two walls
+// of terrain between patches are filled.
+export const CLEANUP_RULE = {
+  patchLines: 3,
+  minCells: 4,
+  patchAreaFraction: 1 / 12000,
+  pondAreaFraction: 1 / 24000,
+  stripMm: Math.min(...ROAD_CLASSES.map((c) => Number(c.width))),
+  gapLines: 2,
+};
+
 /** Settings with the road classes of `preset` on and the rest off. */
 export function withRoadPreset(settings, preset) {
   const keys = ROAD_PRESETS[preset];
@@ -98,7 +114,13 @@ export const DEFAULT_SETTINGS = {
       }, {}),
     },
     buildings: { enabled: false, heightScale: '1', minFootprint: '1', minHeight: '0' },
-    parks: { enabled: false, recess: '0.4' },
+    // Woods (landuse=forest, natural=wood) are off by default (F-72).
+    parks: { enabled: false, woods: false, recess: '0.4' },
+    // Small features that don't print well go back to terrain (F-73): each
+    // is 'auto' (the rule in autoCleanup) or a typed value; 0 turns it off.
+    // keepNamed: a named park or pond stays at the printability floor
+    // whatever the minimums say (F-76).
+    cleanup: { minPatch: 'auto', minPond: 'auto', minStrip: 'auto', fillGap: 'auto', keepNamed: true },
   },
 };
 
@@ -136,6 +158,34 @@ export function resolutionReadout(area, settings) {
   const cellMm = effResM * (target / extents.maxM);
   const cells = (extents.widthM / effResM) * (extents.heightM / effResM);
   return { cellMm, triangles: 4 * cells, extents };
+}
+
+/** The small-feature thresholds the Auto rule gives for this area and print
+    (F-73), to 0.01: minPatch and minPond in mm², minStrip and fillGap in
+    mm. The print's area is the long side by the short side the area's
+    shape gives it (the clip's exact dimensions when set). Without an area
+    the shape is unknown, so only the floors apply. */
+export function autoCleanup(area, settings) {
+  const line = EXTRUSION_LINE_WIDTH_MM;
+  const readout = resolutionReadout(area, settings);
+  const cell = readout ? readout.cellMm : 0;
+  const dims = clipDims(settings.sizing);
+  let printArea = 0;
+  if (dims) printArea = dims.w * dims.h;
+  else if (readout) {
+    const long = num(settings.sizing.targetMaxMm);
+    const { widthM, heightM, maxM } = readout.extents;
+    printArea = long * ((long * Math.min(widthM, heightM)) / maxM);
+  }
+  const floor = (CLEANUP_RULE.patchLines * line) ** 2;
+  const cellsFloor = CLEANUP_RULE.minCells * cell * cell;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return {
+    minPatch: r2(Math.max(floor, cellsFloor, printArea * CLEANUP_RULE.patchAreaFraction)),
+    minPond: r2(Math.max(floor, cellsFloor, printArea * CLEANUP_RULE.pondAreaFraction)),
+    minStrip: r2(Math.max(CLEANUP_RULE.stripMm, line, cell)),
+    fillGap: r2(CLEANUP_RULE.gapLines * line),
+  };
 }
 
 /** The clip dimensions the settings ask for, or null. */
@@ -186,6 +236,9 @@ export function buildGenerateRequest(area, s) {
   });
   const dims = clipDims(s.sizing);
   const clip = dims ? { clip_width_mm: dims.w, clip_height_mm: dims.h } : {};
+  const auto = autoCleanup(area, s);
+  const c = s.layers.cleanup;
+  const threshold = (key) => (c[key] === 'auto' ? auto[key] : Math.max(0, num(c[key])));
   return {
     area,
     dem_dataset: s.dataset,
@@ -222,7 +275,14 @@ export function buildGenerateRequest(area, s) {
         min_footprint_mm2: Math.max(0, num(b.minFootprint)),
         min_height_mm: Math.max(0, num(b.minHeight)),
       },
-      parks: { enabled: p.enabled, recess_mm: num(p.recess) },
+      parks: { enabled: p.enabled, woods: p.woods, recess_mm: num(p.recess) },
+      cleanup: {
+        min_patch_mm2: threshold('minPatch'),
+        min_pond_mm2: threshold('minPond'),
+        min_strip_mm: threshold('minStrip'),
+        fill_gap_mm: threshold('fillGap'),
+        keep_named: c.keepNamed !== false,
+      },
     },
   };
 }

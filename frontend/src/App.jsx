@@ -24,6 +24,7 @@ import {
 import {
   DEFAULT_SETTINGS,
   EXTRUSION_LINE_WIDTH_MM,
+  autoCleanup,
   autoResolution,
   buildGenerateRequest,
   resolutionReadout,
@@ -98,6 +99,8 @@ export default function App() {
 
   const readout = useMemo(() => resolutionReadout(area, settings), [area, settings]);
   const widthFloorMm = readout ? Math.max(readout.cellMm, EXTRUSION_LINE_WIDTH_MM) : null;
+  // The small-feature thresholds Auto gives for this area and print (F-73).
+  const cleanupAuto = useMemo(() => autoCleanup(area, settings), [area, settings]);
   const isRect = useMemo(() => !!area && isLatLonRectangle(area), [area]);
 
   /* ---------------- area ---------------- */
@@ -321,7 +324,7 @@ export default function App() {
               onClearArea={() => setAreaFrom(null, null)}
               onShowMap={() => setStage('map')}
             />
-            <LayersSection layers={settings.layers} isRect={isRect} onLayer={onLayer} onRoadClass={onRoadClass} onRoadPreset={onRoadPreset} widthFloorMm={widthFloorMm} />
+            <LayersSection layers={settings.layers} isRect={isRect} cleanupAuto={cleanupAuto} onLayer={onLayer} onRoadClass={onRoadClass} onRoadPreset={onRoadPreset} widthFloorMm={widthFloorMm} />
             <SizeSection settings={settings} readout={readout} model={modelForArea} isRect={isRect} onDataset={onDataset} onSizing={onSizing} onResolution={onResolution} />
             <ColorsSection colors={colors} presentKeys={presentKeys} model={model} onChange={onColors} nColors={nColors || (colors.mode === 'elevation' ? colors.bands.length : 1)} />
             <ExportSection model={model} nColors={nColors} bed={bed} busy={busy} onExport={onExport} exportStatus={exportStatus} />
